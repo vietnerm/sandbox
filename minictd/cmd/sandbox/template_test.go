@@ -206,7 +206,7 @@ func TestPullRoundtrip(t *testing.T) {
 	reg, _ := pushTestRegistry(t, "web-base", "1.0.0")
 	url := serveRegistry(t, reg)
 	out := filepath.Join(t.TempDir(), "out")
-	if err := templatePull(url+"/web-base:1.0.0", out, true); err != nil {
+	if err := templatePull(url+"/web-base:1.0.0", out, true, "", ""); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 	b, err := os.ReadFile(filepath.Join(out, "hello.txt"))
@@ -235,7 +235,7 @@ func TestPullLatestWhenVersionOmitted(t *testing.T) {
 	// pushes tie-break by version string, so 2.0.0 must be picked here.
 	url := serveRegistry(t, reg)
 	out := filepath.Join(t.TempDir(), "out")
-	if err := templatePull(url+"/web-base", out, true); err != nil {
+	if err := templatePull(url+"/web-base", out, true, "", ""); err != nil {
 		t.Fatalf("pull latest: %v", err)
 	}
 	idx := readIndex(t, reg)
@@ -252,7 +252,7 @@ func TestPullLatestWhenVersionOmitted(t *testing.T) {
 	}
 	// Re-pull naming the version explicitly stays deterministic.
 	out2 := filepath.Join(t.TempDir(), "out2")
-	if err := templatePull(url+"/web-base:1.0.0", out2, true); err != nil {
+	if err := templatePull(url+"/web-base:1.0.0", out2, true, "", ""); err != nil {
 		t.Fatalf("pull pinned: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(out2, "hello.txt")); err != nil {
@@ -274,7 +274,7 @@ func TestPullSHA256MismatchFailClosed(t *testing.T) {
 	url := serveRegistry(t, reg)
 	parent := filepath.Join(t.TempDir(), "parent")
 	out := filepath.Join(parent, "out")
-	err := templatePull(url+"/web-base:1.0.0", out, true)
+	err := templatePull(url+"/web-base:1.0.0", out, true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
 		t.Fatalf("pull err = %v, want sha256 mismatch", err)
 	}
@@ -284,11 +284,11 @@ func TestPullSHA256MismatchFailClosed(t *testing.T) {
 func TestPullUnknownVersionListsAvailable(t *testing.T) {
 	reg, _ := pushTestRegistry(t, "web-base", "1.0.0")
 	url := serveRegistry(t, reg)
-	err := templatePull(url+"/web-base:9.9", filepath.Join(t.TempDir(), "out"), true)
+	err := templatePull(url+"/web-base:9.9", filepath.Join(t.TempDir(), "out"), true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "1.0.0") {
 		t.Fatalf("err = %v, want available-versions listing", err)
 	}
-	err = templatePull(url+"/ghost:1.0", filepath.Join(t.TempDir(), "out"), true)
+	err = templatePull(url+"/ghost:1.0", filepath.Join(t.TempDir(), "out"), true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "not in index") {
 		t.Fatalf("err = %v, want not-in-index", err)
 	}
@@ -297,7 +297,7 @@ func TestPullUnknownVersionListsAvailable(t *testing.T) {
 func TestPullHTTPGateBlocksRemoteWithoutTLS(t *testing.T) {
 	// Non-loopback http must be refused BEFORE any dial — no server needed.
 	err := templatePull("http://mirror.example.com/web-base:1.0.0",
-		filepath.Join(t.TempDir(), "out"), true)
+		filepath.Join(t.TempDir(), "out"), true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "loopback") {
 		t.Fatalf("err = %v, want loopback refusal", err)
 	}
@@ -347,7 +347,7 @@ func TestPullMaliciousDotDotTarBlocked(t *testing.T) {
 	url := serveRegistry(t, reg)
 	parent := filepath.Join(t.TempDir(), "parent")
 	out := filepath.Join(parent, "out")
-	err := templatePull(url+"/evil:1.0", out, true)
+	err := templatePull(url+"/evil:1.0", out, true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("err = %v, want extractor refusal", err)
 	}
@@ -371,7 +371,7 @@ func TestPullMaliciousSymlinkTarBlocked(t *testing.T) {
 	url := serveRegistry(t, reg)
 	parent := filepath.Join(t.TempDir(), "parent")
 	out := filepath.Join(parent, "out")
-	err := templatePull(url+"/evil:1.0", out, true)
+	err := templatePull(url+"/evil:1.0", out, true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("err = %v, want refusal", err)
 	}
@@ -400,7 +400,7 @@ func TestPullNoOverwriteExistingOut(t *testing.T) {
 	if err := os.Mkdir(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err := templatePull(url+"/web-base:1.0.0", out, true)
+	err := templatePull(url+"/web-base:1.0.0", out, true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("err = %v, want overwrite refusal", err)
 	}
@@ -421,7 +421,7 @@ func TestPullRejectsCorruptGzip(t *testing.T) {
 		SizeBytes: 16, Created: "2026-11-27T00:00:00Z",
 	})
 	url := serveRegistry(t, reg)
-	err := templatePull(url+"/web-base:1.0.0", filepath.Join(t.TempDir(), "out"), true)
+	err := templatePull(url+"/web-base:1.0.0", filepath.Join(t.TempDir(), "out"), true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "not gzip") {
 		t.Fatalf("err = %v, want gzip refusal", err)
 	}
