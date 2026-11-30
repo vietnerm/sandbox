@@ -5,10 +5,13 @@
 package server
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +21,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,11 +40,12 @@ const maxBodyBytes = 16 << 20
 
 // Server wires the store into the HTTP mux.
 type Server struct {
-	store *minict.Store
-	token string
-	log   *slog.Logger
-	uiDir string           // GĐ3 static console root (SetUIDir); "" = UI off
-	term  *terminalManager // GĐ3 mục 2 PTY sessions
+	store       *minict.Store
+	token       string
+	log         *slog.Logger
+	uiDir       string           // GĐ3 static console root (SetUIDir); "" = UI off
+	registryDir string           // issue #252: static registry serving dir; "" = off
+	term        *terminalManager // GĐ3 mục 2 PTY sessions
 	// #218 (D84): extra allowed Origin hosts for the WS PTY endpoint (for
 	// proxied deployments where the listener Host is 127.0.0.1:port but the
 	// browser Origin carries the public domain). Empty → strict same-host.
@@ -49,6 +56,20 @@ type Server struct {
 // WS handshake (beyond the strict Origin==Host check). Called by main.go
 // for the --ws-origin flag.
 func (s *Server) SetWSOriginAllow(allow []string) { s.wsOriginAllow = allow }
+
+// SetRegistryDir enables static registry file serving from dir (issue #252).
+// Serves /registry/index.json + /registry/<blob>.tar.gz. Public (no token).
+func (s *Server) SetRegistryDir(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return fmt.Errorf("registry dir: %w", err)
+	}
+	s.registryDir = abs
+	return nil
+}
 
 func New(store *minict.Store, token string, log *slog.Logger) *Server {
 	return &Server{store: store, token: token, log: log, term: newTerminalManager(store.MinictExecBin, log)}
@@ -88,14 +109,33 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/templates", s.handleListTemplates)
 	mux.HandleFunc("GET /v1/backups", s.handleListBackups)
 	mux.HandleFunc("GET /v1/registry/index", s.handleRegistryIndex)            // issue #250: proxy fetch index.json
+	mux.HandleFunc("POST /v1/registry/push", s.handleRegistryPush)             // issue #252: push template to local registry
+	mux.HandleFunc("POST /v1/registry/pull", s.handleRegistryPull)             // issue #252: pull from registry URL into template store
+	mux.HandleFunc("GET /registry/", s.handleRegistryStatic)                   // issue #252: serve static registry files (no auth)
 	mux.HandleFunc("POST /v1/templates/{name}/remove", s.handleRemoveTemplate) // GĐ3 mục 1
 	mux.HandleFunc("POST /v1/backups/{name}/remove", s.handleRemoveBackup)
 
 	api := s.auth(s.requestLog(mux))
-	if s.uiDir == "" {
+	if s.uiDir == "" && s.registryDir == "" {
 		return api
 	}
-	return s.withUI(api)
+	// When UI or registry is enabled, wrap in a top-level mux that routes
+	// public paths (/ for UI, /registry/ for static registry) without auth,
+	// and everything else (/v1/*, /metrics, /healthz) to the auth-wrapped API.
+	top := http.NewServeMux()
+	top.Handle("/v1/", api)
+	top.Handle("/metrics", api)
+	top.Handle("/healthz", api)
+	if s.registryDir != "" {
+		top.HandleFunc("/registry/", s.handleRegistryStatic) // public, no auth
+	}
+	if s.uiDir != "" {
+		top.HandleFunc("/", s.handleUI) // GĐ3 static console
+	} else {
+		// No UI but registry enabled — fallback / to API (401 without token)
+		top.Handle("/", api)
+	}
+	return top
 }
 
 // isWSHandshakePath reports whether r targets the WebSocket PTY endpoint
@@ -775,4 +815,225 @@ func (s *Server) handleRegistryIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 1<<20)) // 1 MiB max
+}
+
+// handleRegistryStatic serves registry files (index.json + blobs) without auth.
+// Path: GET /registry/index.json or GET /registry/<name>-<ver>.tar.gz
+func (s *Server) handleRegistryStatic(w http.ResponseWriter, r *http.Request) {
+	if s.registryDir == "" {
+		writeErr(w, http.StatusNotFound, "registry not enabled (--registry-dir)")
+		return
+	}
+	// Strip /registry/ prefix, clean path, refuse traversal.
+	rel := strings.TrimPrefix(r.URL.Path, "/registry/")
+	rel = filepath.Clean(rel)
+	if strings.HasPrefix(rel, "..") || strings.HasPrefix(rel, "/") {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	full := filepath.Join(s.registryDir, rel)
+	// Resolve symlinks — refuse if escapes registryDir.
+	real, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	if !strings.HasPrefix(real, s.registryDir+string(os.PathSeparator)) && real != s.registryDir {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	http.ServeFile(w, r, real)
+}
+
+// handleRegistryPush creates a registry entry from a daemon template.
+// POST /v1/registry/push {"name":"...", "version":"..."} → 200 {"name":"...", "version":"...", "sha256":"..."}
+func (s *Server) handleRegistryPush(w http.ResponseWriter, r *http.Request) {
+	if s.registryDir == "" {
+		writeErr(w, http.StatusBadRequest, "registry not enabled (--registry-dir)")
+		return
+	}
+	var req struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Name == "" || req.Version == "" {
+		writeErr(w, http.StatusBadRequest, "name and version required")
+		return
+	}
+	// Find the template rootfs dir.
+	rootfs := filepath.Join(s.store.Root, "_templates", req.Name, "rootfs")
+	if _, err := os.Stat(rootfs); err != nil {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("template %q not found", req.Name))
+		return
+	}
+	// Pack rootfs → tar.gz + sha256 + upsert index.json.
+	blobFile := filepath.Join(s.registryDir, req.Name+"-"+req.Version+".tar.gz")
+	f, err := os.Create(blobFile)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	hash := sha256.New()
+	gw := gzip.NewWriter(io.MultiWriter(f, hash))
+	tw := tar.NewWriter(gw)
+	err = minict.PackTree(rootfs, tw)
+	if err == nil {
+		err = tw.Close()
+	}
+	if err == nil {
+		err = gw.Close()
+	}
+	f.Close()
+	if err != nil {
+		os.Remove(blobFile)
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	sum := hex.EncodeToString(hash.Sum(nil))
+	fi, _ := os.Stat(blobFile)
+	// Upsert index.json.
+	indexPath := filepath.Join(s.registryDir, "index.json")
+	s.upsertRegistryIndex(indexPath, req.Name, req.Version, sum, fi.Size())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name": req.Name, "version": req.Version,
+		"sha256": sum, "size_bytes": fi.Size(),
+		"blob": req.Name + "-" + req.Version + ".tar.gz",
+	})
+}
+
+// handleRegistryPull pulls a template from a registry URL into the daemon store.
+// POST /v1/registry/pull {"url":"...", "name":"...", "version":"..."}
+func (s *Server) handleRegistryPull(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL     string `json:"url"`
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.URL == "" || req.Name == "" {
+		writeErr(w, http.StatusBadRequest, "url and name required")
+		return
+	}
+	// Fetch index.json from the registry URL.
+	resp, err := http.Get(req.URL)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("fetch index: %v", err))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("registry returned %d", resp.StatusCode))
+		return
+	}
+	var idx struct {
+		Templates []struct {
+			Name      string `json:"name"`
+			Version   string `json:"version"`
+			SHA256    string `json:"sha256"`
+			SizeBytes int64  `json:"size_bytes"`
+		} `json:"templates"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&idx); err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("parse index: %v", err))
+		return
+	}
+	// Find the matching entry.
+	var entry *struct {
+		Name      string `json:"name"`
+		Version   string `json:"version"`
+		SHA256    string `json:"sha256"`
+		SizeBytes int64  `json:"size_bytes"`
+	}
+	for i := range idx.Templates {
+		if idx.Templates[i].Name == req.Name && (req.Version == "" || idx.Templates[i].Version == req.Version) {
+			entry = &idx.Templates[i]
+			break
+		}
+	}
+	if entry == nil {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("template %q:%s not in registry", req.Name, req.Version))
+		return
+	}
+	// Fetch the blob.
+	blobURL := strings.TrimSuffix(req.URL, "index.json") + entry.Name + "-" + entry.Version + ".tar.gz"
+	bresp, err := http.Get(blobURL)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("fetch blob: %v", err))
+		return
+	}
+	defer bresp.Body.Close()
+	if bresp.StatusCode != 200 {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("blob returned %d", bresp.StatusCode))
+		return
+	}
+	// Verify sha256.
+	h := sha256.New()
+	limited := io.LimitReader(io.TeeReader(bresp.Body, h), 512<<20) // 512 MiB max
+	// Extract into template store via SecureUnpack.
+	dst := filepath.Join(s.store.Root, "_templates", entry.Name, "rootfs")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := minict.SecureUnpack(limited, dst); err != nil {
+		os.RemoveAll(filepath.Dir(dst))
+		writeErr(w, http.StatusInternalServerError, fmt.Sprintf("unpack: %v", err))
+		return
+	}
+	gotSum := hex.EncodeToString(h.Sum(nil))
+	if gotSum != entry.SHA256 {
+		os.RemoveAll(filepath.Dir(dst))
+		writeErr(w, http.StatusInternalServerError, fmt.Sprintf("sha256 mismatch: got %s, want %s", gotSum, entry.SHA256))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name": entry.Name, "version": entry.Version,
+		"sha256": entry.SHA256, "extracted_to": dst,
+	})
+}
+
+// upsertRegistryIndex updates index.json with a new/updated entry.
+func (s *Server) upsertRegistryIndex(indexPath, name, version, sha256 string, size int64) {
+	type entry struct {
+		Name      string `json:"name"`
+		Version   string `json:"version"`
+		SHA256    string `json:"sha256"`
+		SizeBytes int64  `json:"size_bytes"`
+		Created   string `json:"created"`
+	}
+	var idx struct {
+		Version   int     `json:"version"`
+		Templates []entry `json:"templates"`
+	}
+	idx.Version = 1
+	if data, err := os.ReadFile(indexPath); err == nil {
+		json.Unmarshal(data, &idx)
+	}
+	// Remove existing entry with same name+version.
+	filtered := idx.Templates[:0]
+	for _, e := range idx.Templates {
+		if e.Name != name || e.Version != version {
+			filtered = append(filtered, e)
+		}
+	}
+	idx.Templates = append(filtered, entry{
+		Name: name, Version: version, SHA256: sha256,
+		SizeBytes: size, Created: time.Now().UTC().Format(time.RFC3339),
+	})
+	// Sort by name then version.
+	sort.Slice(idx.Templates, func(i, j int) bool {
+		if idx.Templates[i].Name != idx.Templates[j].Name {
+			return idx.Templates[i].Name < idx.Templates[j].Name
+		}
+		return idx.Templates[i].Version < idx.Templates[j].Version
+	})
+	data, _ := json.MarshalIndent(idx, "", "  ")
+	tmp := indexPath + ".tmp"
+	os.WriteFile(tmp, data, 0o644)
+	os.Rename(tmp, indexPath)
 }
