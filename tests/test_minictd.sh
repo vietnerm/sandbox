@@ -217,7 +217,7 @@ cleanup() {
     # probe block) — clean it too, plus any daemon left on it.
     pkill -TERM -f -- ".minictd-ovl-test" 2>/dev/null || true
     rm -rf "$HOME/.minictd-ovl-test" 2>/dev/null || true
-    for n in md-a md-b md-c md-auto md-t md-f md-oci md-oci-bad md-oci-h md-oci-r md-oci-a md-rl md-s6a md-s6b md-tpl-src md-tpl-dst md-snap-src md-snap-dst md-sec md-sec2 md-sec-dst md-pasta md-pasta-bad1 md-pasta-bad2 md-obs md-mtr md-leak md-del-src md-pty mdstack-web mdstack-db mdroll-a mddown-live md-stub md-files md-uptime; do
+    for n in md-a md-b md-c md-auto md-t md-f md-oci md-oci-bad md-oci-h md-oci-r md-oci-a md-rl md-s6a md-s6b md-tpl-src md-tpl-dst md-snap-src md-snap-dst md-sec md-sec2 md-sec-dst md-pasta md-pasta-bad1 md-pasta-bad2 md-obs md-mtr md-leak md-del-src md-pty mdstack-web mdstack-db mdroll-a mddown-live md-stub md-wake-dark md-files md-uptime; do
         curl -s -m 5 -X POST -H "Authorization: Bearer $TOKEN" \
             "$API/v1/sandboxes/$n/remove" >/dev/null 2>&1 || true
     done
@@ -641,6 +641,38 @@ md25() {
     [[ "$(code)" == 404 ]] && [[ ! -e "$TRAEFIK_DIR/sandbox-md-f.yml" ]]
 }
 run_case MD25 "G3 routes: start -> route back + wake 200; remove -> 404" pass md25
+
+# MD25b (#99, SIA PR #98 finding 2, low): e2e negative control for the m3
+# mutant (Wake lies — always true). MD25 can never catch it: its assert
+# runs on a port webproxy HOLDS (always TCP-ready). Here the webproxy of a
+# dedicated instance is killed host-side — the argv pattern is per-instance
+# unique because "--port <p>" is the webproxy's LAST argv element (spawnProxies
+# constructs --root/--sock/--port in that order), so the trailing anchor
+# cannot match another port nor the /.minict-proxy-<p>.sock path. After the
+# kill the host port is DARK (dial refused — deterministic, no timing race):
+# wake must report ports[port]==False. Phase 1 (True) guards the OPPOSITE
+# mutant (always-false wake) and makes both asserts vacuous-proof.
+md25b() {
+    api POST /v1/run "{\"name\":\"md-wake-dark\",\"image\":\"base\",\"labels\":[\"minict.webport=$WEB_PORT_T\"],\"cmd\":[\"/bin/sh\",\"-c\",\"sleep 600\"]}" >/dev/null || return 1
+    sleep 0.5
+    # phase 1 (positive guard): webproxy holds the host port -> ready
+    api POST /v1/sandboxes/md-wake-dark/wake >/dev/null || return 1
+    [[ "$(jget "d['ports'].get(str($WEB_PORT_T), False)")" == True ]] || return 1
+    # phase 2 (negative control): kill THIS instance's webproxy -> dark port
+    pkill -TERM -f -- "webproxy.py .*--port $WEB_PORT_T\$" 2>/dev/null || true
+    sleep 0.4
+    pkill -KILL -f -- "webproxy.py .*--port $WEB_PORT_T\$" 2>/dev/null || true
+    sleep 0.3
+    # instance still running -> wake itself must be 200, port must be False
+    api POST /v1/sandboxes/md-wake-dark/wake >/dev/null || return 1
+    [[ "$(code)" == 200 ]] || return 1
+    [[ "$(jget "d['ports'].get(str($WEB_PORT_T), True)")" == False ]] || return 1
+    api POST /v1/sandboxes/md-wake-dark/remove >/dev/null || return 1
+    sleep 0.3
+    api POST /v1/sandboxes/md-wake-dark/wake >/dev/null && return 1
+    [[ "$(code)" == 404 ]]
+}
+run_case MD25b "#99 wake negative control: webproxy killed -> ports[port]==false (m3)" pass md25b
 
 api POST /v1/sandboxes/md-f/remove >/dev/null 2>&1 || true
 

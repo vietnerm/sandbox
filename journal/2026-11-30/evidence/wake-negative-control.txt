@@ -1,0 +1,28 @@
+# Evidence — #99 MD25b wake negative control (Phiên 51, D87)
+host: 5.10.134-013.15.kangaroo.al8.x86_64 / 2026-11-30T07:52:52Z
+
+## 1) Code thật (trước mutant): suite xanh, MD25b PASS
+make test-minictd → rc=0; PASS=68 SKIP=9 FAIL=0
+MD25  G3 routes: start -> route back + wake 200; remove -> 404     PASS
+MD25b #99 wake negative control: webproxy killed -> ports[port]==false (m3) PASS
+
+## 2) Mutant m3 (Wake luôn true — mutant từ SIA PR #98 finding #2):
+   - make test-minictd: go unit TestWakePortStates chặn TRƯỚC suite (routes_test.go:226
+     'wake dark: port 1 must not be ready: map[1:true]') — đúng vai trò chốt chính.
+   - Chạy shell suite standalone (daemon build trực tiếp) để soi tầng e2e:
+MD25  G3 routes: start -> route back + wake 200; remove -> 404     PASS
+MD25b #99 wake negative control: webproxy killed -> ports[port]==false (m3) FAIL
+=== summary: PASS=67 SKIP=9 FAIL=1 ===
+   → MD25b FAIL (bắt được m3), MD25 PASS (khớp đúng claim của issue: MD25 không đủ).
+
+## 3) Revert mutant — xanh ×2 đường chạy khác nhau
+MD25b #99 wake negative control: webproxy killed -> ports[port]==false (m3) PASS
+=== summary: PASS=68 SKIP=9 FAIL=0 ===
+make path rc=0
+MD25b #99 wake negative control: webproxy killed -> ports[port]==false (m3) PASS
+=== summary: PASS=68 SKIP=9 FAIL=0 ===
+standalone path rc=0
+
+## 4) Pattern kill webproxy: 'webproxy.py .*--port <P>$' — --port là arg CUỐI
+   (spawnProxies: --root, --sock, --port theo thứ tự) ⇒ trailing anchor không
+   match proxy port khác, không match /.minict-proxy-<P>.sock, không đụng shim.
