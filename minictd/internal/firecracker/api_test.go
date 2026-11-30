@@ -2,6 +2,7 @@ package firecracker
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"os"
@@ -127,6 +128,116 @@ func TestBackendNoKVM(t *testing.T) {
 	}
 	if err := b.Stop(ctx, "vm1"); err != ErrNoKVM {
 		t.Errorf("Stop without KVM: got %v, want ErrNoKVM", err)
+	}
+}
+
+// TestAPIVsock verifies the Vsock PUT request.
+func TestAPIVsock(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "api.sock")
+	lis, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lis.Close()
+	var gotCID, gotPort int
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /vsocks/", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		gotCID = int(body["guest_cid"].(float64))
+		gotPort = int(body["guest_port"].(float64))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	go http.Serve(lis, mux)
+
+	c := NewClient(sock)
+	if err := c.Vsock(context.Background(), "vsock0", 3, 52); err != nil {
+		t.Fatalf("Vsock: %v", err)
+	}
+	if gotCID != 3 || gotPort != 52 {
+		t.Errorf("vsock: cid=%d port=%d, want 3/52", gotCID, gotPort)
+	}
+}
+
+// TestAPIInstanceInfo verifies the GET / instance-info response.
+func TestAPIInstanceInfo(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "api.sock")
+	lis, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lis.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"state":        "Running",
+			"vcpu_count":   2,
+			"mem_size_mib": 256,
+		})
+	})
+	go http.Serve(lis, mux)
+
+	c := NewClient(sock)
+	info, err := c.InstanceInfo(context.Background())
+	if err != nil {
+		t.Fatalf("InstanceInfo: %v", err)
+	}
+	if info.State != "Running" || info.VcpuCount != 2 || info.MemSizeMib != 256 {
+		t.Errorf("instance-info: %+v", info)
+	}
+}
+
+// TestAPIFullBootSequence verifies the correct order of PUT calls for a
+// full microVM boot (boot-source → drives → machine-config → network →
+// vsock → logger → actions). Uses a mock unix socket server.
+func TestAPIFullBootSequence(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "api.sock")
+	lis, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lis.Close()
+
+	var order []string
+	mux := http.NewServeMux()
+	record := func(name string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			order = append(order, name)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}
+	mux.HandleFunc("PUT /boot-source", record("boot-source"))
+	mux.HandleFunc("PUT /drives/", record("drives"))
+	mux.HandleFunc("PUT /machine-config", record("machine-config"))
+	mux.HandleFunc("PUT /network-interfaces/", record("network"))
+	mux.HandleFunc("PUT /vsocks/", record("vsock"))
+	mux.HandleFunc("PUT /logger", record("logger"))
+	mux.HandleFunc("PUT /actions", record("actions"))
+	go http.Serve(lis, mux)
+
+	c := NewClient(sock)
+	ctx := context.Background()
+	// Execute boot sequence in correct order
+	c.BootSource(ctx, "/path/vmlinux", "console=ttyS0")
+	c.Drive(ctx, "rootfs", "/path/rootfs.ext4", false)
+	c.MachineConfig(ctx, 1, 128)
+	c.NetworkInterface(ctx, "eth0", "tap0", "aa:bb:cc:dd:ee:ff")
+	c.Vsock(ctx, "vsock0", 3, 52)
+	c.Logger(ctx, "/path/log.sock")
+	c.StartInstance(ctx)
+
+	want := []string{"boot-source", "drives", "machine-config", "network", "vsock", "logger", "actions"}
+	if len(order) != len(want) {
+		t.Fatalf("boot sequence: got %d calls, want %d: %v", len(order), len(want), order)
+	}
+	for i, w := range want {
+		if order[i] != w {
+			t.Errorf("boot sequence[%d]: got %q, want %q (full: %v)", i, order[i], w, order)
+		}
 	}
 }
 

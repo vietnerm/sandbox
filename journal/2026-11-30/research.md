@@ -1,0 +1,50 @@
+# Research — 2026-11-30 (Phiên 47, GĐ4 1b.e)
+
+## Nguồn 1 — Firecracker vsock device API
+- URL: https://github.com/firecracker-microvm/firecracker/blob/main/docs/api_requests.md
+- Tóm tắt: PUT /vsocks/{id} với `{guest_cid, guest_port, host_port}` cấu hình vsock device
+  cho microVM. Guest CID (Context ID) phải duy nhất per VM (vd. 3, 4, 5...). Guest agent
+  listens on `guest_port` (vd. 52). Host connects via `AF_VSOCK` socket.
+- Áp dụng: api.go thêm `Vsock(ctx, id, guestCID, guestPort)` method. Backend tạo vsock
+  device khi boot microVM — guest agent (PID 1) listens on port 52, daemon connects to
+  exec/pty/files.
+
+## Nguồn 2 — Firecracker instance-info GET
+- URL: https://github.com/firecracker-microvm/firecracker/blob/main/docs/api_requests.md
+- Tóm tắt: GET / trả về `InstanceInfo` JSON: `{state, vcpu_count, mem_size_mib}`. State:
+  "Not started", "Running", "Paused". Dùng cho health check sau InstanceStart.
+- Áp dụng: api.go thêm `InstanceInfo(ctx)` trả về state. Backend poll sau StartInstance
+  đến khi state="Running" (timeout 10s).
+
+## Nguồn 3 — Firecracker boot sequence (full)
+- URL: https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/docs/getting-started.md
+- Tóm tắt: thứ tự PUT chính xác cho boot:
+  1. PUT /boot-source (kernel + boot_args)
+  2. PUT /drives/rootfs (ext4 image path)
+  3. PUT /machine-config (vcpu, mem)
+  4. PUT /network-interfaces/{id} (TAP device) — optional
+  5. PUT /vsocks/{id} (guest CID + port) — optional, for guest agent
+  6. PUT /logger (unix socket for serial console)
+  7. PUT /actions {action_type: "InstanceStart"}
+- Thứ tự MATTERS: boot-source trước drives, drives trước machine-config, tất cả trước
+  InstanceStart. PUT sai thứ tự → 400 Bad Request.
+- Áp dụng: backend.Run thực hiện đúng thứ tự này. Test mock unix socket verify thứ tự.
+
+## Nguồn 4 — Firecracker shutdown (CtrlAltDel vs InstanceHalt)
+- URL: https://github.com/firecracker-microvm/firecracker/blob/main/docs/api_requests.md
+- Tóm tắt:
+  - `CtrlAltDel` action: gửi keyboard interrupt → guest OS graceful shutdown (init
+    nhận SIGINT → cleanup → poweroff). Recommended.
+  - `InstanceHalt` action: dừng VMM ngay lập tức (như power button). Guest không có
+    cơ hội cleanup. Chỉ dùng khi CtrlAltDel không phản hồi.
+- Áp dụng: backend.Stop gửi CtrlAltDel đầu tiên (graceful), đợi 5s, nếu process vẫn
+  sống → SIGKILL (force). Giống pattern minict Stop (TERM → KILL grace).
+
+## Nguồn 5 — Go unix socket HTTP client (pattern reuse)
+- URL: Go stdlib net/http + net.DialContext (existing api.go)
+- Tóm tắt: api.go đã dùng `http.Transport.DialContext` để dial unix socket. Pattern
+  hoạt động cho cả mock (test unix socket) và thật (Firecracker API socket). Test tạo
+  `net.Listen("unix", sock)` + `http.Serve(lis, mux)` → mock API server.
+- Áp dụng: api_test.go mở rộng: mock server xử lý tất cả endpoints (boot-source,
+  drives, machine-config, network, vsock, actions, logger, instance-info GET). Test
+  verify request method + path + body fields.

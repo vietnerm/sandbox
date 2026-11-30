@@ -99,6 +99,45 @@ func (c *Client) NetworkInterface(ctx context.Context, ifaceID, tapDev, guestMac
 	})
 }
 
+// Vsock configures a vsock device for guest-agent communication (GĐ4 1b.d/e).
+// guestCID must be unique per microVM (3, 4, 5...). The guest agent listens
+// on guestPort (typically 52). The host connects via AF_VSOCK.
+func (c *Client) Vsock(ctx context.Context, vsockID string, guestCID int, guestPort int) error {
+	return c.put(ctx, "/vsocks/"+vsockID, map[string]any{
+		"vsock_id":   vsockID,
+		"guest_cid":  guestCID,
+		"guest_port": guestPort,
+	})
+}
+
+// InstanceInfo is the response from GET / (microVM state).
+type InstanceInfo struct {
+	State      string `json:"state"` // "Not started", "Running", "Paused"
+	VcpuCount  int    `json:"vcpu_count"`
+	MemSizeMib int    `json:"mem_size_mib"`
+}
+
+// InstanceInfo retrieves the current microVM state (GET /).
+func (c *Client) InstanceInfo(ctx context.Context) (*InstanceInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://unix/", nil)
+	if err != nil {
+		return nil, fmt.Errorf("firecracker api: instance-info request: %w", err)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("firecracker api: instance-info do: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("firecracker api: instance-info: status %d", resp.StatusCode)
+	}
+	var info InstanceInfo
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		return nil, fmt.Errorf("firecracker api: instance-info decode: %w", err)
+	}
+	return &info, nil
+}
+
 // StartInstance boots the microVM (PUT /actions with InstanceStart).
 func (c *Client) StartInstance(ctx context.Context) error {
 	return c.put(ctx, "/actions", map[string]string{
