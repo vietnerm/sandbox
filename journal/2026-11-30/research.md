@@ -48,3 +48,14 @@
 - Áp dụng: api_test.go mở rộng: mock server xử lý tất cả endpoints (boot-source,
   drives, machine-config, network, vsock, actions, logger, instance-info GET). Test
   verify request method + path + body fields.
+
+## Nguồn 6 — Cleanup process leak trong e2e suite (#234, Phiên 51)
+- URL: procps pgrep(1)/pkill(1); precedent trong repo: comment "measured leak: 1
+  ocireg per suite run" (RPID, Phiên 16), catch-all issue #91, daemon3/4 (MD35/36).
+- Tóm tắt: process con spawn trong command-substitution subshell không truyền biến
+  về scope trap ⇒ kill theo PID là vô hiệu; pattern argv per-run-unique (mktemp -d)
+  là cách duy nhất deterministic. `pkill -f -- PATTERN` match full argv; `--` chặn
+  pattern bắt đầu bằng `-`. Daemon chết trước trap ⇒ mọi API-remove của instance
+  thuộc daemon đó vô hiệu — phải kill argv-side.
+- Áp dụng: stub state-dir `$WORK/s6-state` là per-run unique ⇒ pkill theo đó;
+  assert cuối trap bằng pgrep + exit 1 để assert không vacuous.

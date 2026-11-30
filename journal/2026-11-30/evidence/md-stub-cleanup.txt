@@ -1,0 +1,27 @@
+# Evidence — #234 md-stub cleanup (Phiên 51, D86)
+host: 5.10.134-013.15.kangaroo.al8.x86_64 / 2026-11-30T07:36:26Z
+
+## 1) Leak đo được TRƯỚC fix (baseline runs, make test-minictd rc=0)
+pgrep -af 'md-stub' sau 3 runs:
+10405 .../sandbox/minict /tmp/tmp.ONTp9vMX4s/s6-state/md-stub/rootfs /bin/sh -c sleep 600
+10406 .../sandbox/minict /tmp/tmp.ONTp9vMX4s/s6-state/md-stub/rootfs /bin/sh -c sleep 600
+12211 .../sandbox/minict /tmp/tmp.YlYrXZyTYY/s6-state/md-stub/rootfs /bin/sh -c sleep 600
+12213 .../sandbox/minict /tmp/tmp.YlYrXZyTYY/s6-state/md-stub/rootfs /bin/sh -c sleep 600
+14004 .../sandbox/minict /tmp/tmp.mCsCpzPz4D/s6-state/md-stub/rootfs /bin/sh -c sleep 600
+14005 .../sandbox/minict /tmp/tmp.mCsCpzPz4D/s6-state/md-stub/rootfs /bin/sh -c sleep 600
+count: 6 (2 per run x 3 runs)
+
+## 2) Mutant (anti-vacuous): tắt 2 dòng pkill $WORK/s6-state → assert phải đỏ
+make test-minictd → rc=2
+=== summary: PASS=66 SKIP=9 FAIL=1 ===
+FAIL (cleanup assert #234): md-stub processes outlived the suite:
+
+## 3) Fix bật lại — 2 runs xanh liên tiếp, leak=0 sau mỗi run
+run4: rc=0 PASS=67 SKIP=9 FAIL=0 leak-after: 0
+run5: rc=0 PASS=67 SKIP=9 FAIL=0 leak-after: 0
+MD66  D77 pty: stub-exec dies → POST /terminal 5xx + stderr tail PASS
+MD71  #219/D83 files bytes-wire: b64 operand argv, list 6 cột, recovery mv PASS
+
+## 4) Sự cố phụ lục (đã sửa trong phiên): tab REAL của md71 LIST bị Edit tool
+expand thành space → MD71 đỏ 4 runs (D83 ghi rõ 'format dùng REAL TAB' — busybox
+stat không interpret \t). Repair bằng python bytes; diff cuối = +20/-0 thuần #234.
