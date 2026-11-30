@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Boxes, Download, Search, Server, Upload } from "lucide-react";
+import { Boxes, Download, Hammer, Rocket, Search, Server, Terminal, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { get, post } from "@/console/api";
+import { get, post, createSnapshot } from "@/console/api";
+import { navigate as go } from "@/console/ui";
 import { usePlatform } from "@/lib/platform-store";
 import { Mono, PageHeader, Panel, SectionTitle } from "../primitives";
 
@@ -105,6 +106,61 @@ export function RegistryView({ id }: { id: string }) {
     setInsecure(true);
   };
 
+  // --- Build Template wizard (issue #255) ---
+  const [buildName, setBuildName] = useState("");
+  const [buildVer, setBuildVer] = useState("1.0");
+  const [buildStep, setBuildStep] = useState<"idle" | "creating" | "editing" | "packing">("idle");
+  const [builderSandbox, setBuilderSandbox] = useState<string | null>(null);
+
+  const startBuild = async () => {
+    if (!buildName.trim() || !buildVer.trim()) return;
+    setBuildStep("creating");
+    try {
+      const sbxName = `builder-${buildName.trim()}`;
+      await post("/v1/sandboxes", {
+        name: sbxName,
+        image: "base",
+        command: ["/bin/sh", "-c", "sleep 3600"],
+        resources: { cpus: 1, memory_mb: 512 },
+      });
+      setBuilderSandbox(sbxName);
+      setBuildStep("editing");
+      toast.success(`Builder sandbox "${sbxName}" created — edit files then Save & Pack`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Create failed";
+      toast.error(msg);
+      setBuildStep("idle");
+    }
+  };
+
+  const saveAndPack = async () => {
+    if (!builderSandbox || !buildName.trim()) return;
+    setBuildStep("packing");
+    try {
+      // 1. Stop the builder sandbox (save-template requires stopped).
+      await post(`/v1/sandboxes/${builderSandbox}/stop`, { timeout_sec: 5 });
+      // 2. Save as template.
+      await createSnapshot(builderSandbox, buildName.trim(), "template");
+      // 3. Push to registry.
+      const res = await post<{ name: string; version: string; sha256: string; size_bytes: number }>(
+        "/v1/registry/push",
+        { name: buildName.trim(), version: buildVer.trim() },
+      );
+      toast.success(`Packed & pushed ${res.name}:${res.version} (${fmtSize(res.size_bytes)})`);
+      // 4. Cleanup builder sandbox.
+      await post(`/v1/sandboxes/${builderSandbox}/remove`, {});
+      // 5. Reset + auto-browse.
+      setBuildStep("idle");
+      setBuilderSandbox(null);
+      setBuildName("");
+      if (url.includes("/registry/index.json")) browse();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Pack failed";
+      toast.error(msg);
+      setBuildStep("editing"); // back to editing on error
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
       <PageHeader title="Registry" vi="Kho template từ xa" />
@@ -176,6 +232,93 @@ export function RegistryView({ id }: { id: string }) {
               <Upload className="size-4" /> {pushing ? "Packing…" : "Push"}
             </button>
           </div>
+        </Panel>
+      )}
+
+      {/* Build Template wizard (issue #255) */}
+      {canWrite && (
+        <Panel className="mt-4 p-6">
+          <SectionTitle title="Build Template" vi="Tạo template từ sandbox" right={<Hammer className="size-4 text-gray-500" />} />
+          <p className="mt-1 text-[11px] text-gray-500">
+            Create a builder sandbox → edit files/configs → Save &amp; Pack into registry. Template đóng gói + push trong 1 bước.
+          </p>
+
+          {buildStep === "idle" && (
+            <div className="mt-3 flex items-center gap-3">
+              <input
+                type="text"
+                value={buildName}
+                onChange={(e) => setBuildName(e.target.value)}
+                placeholder="template name (e.g. alpine-web)"
+                className="h-10 flex-1 rounded-lg border border-line bg-navy/60 px-3 font-mono text-sm text-gray-100 placeholder:text-gray-600 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <input
+                type="text"
+                value={buildVer}
+                onChange={(e) => setBuildVer(e.target.value)}
+                placeholder="1.0"
+                className="h-10 w-24 rounded-lg border border-line bg-navy/60 px-3 font-mono text-sm text-gray-100 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <button
+                onClick={startBuild}
+                disabled={!buildName.trim() || !buildVer.trim()}
+                className="inline-flex items-center gap-2 rounded-lg border border-neon/40 bg-neon/10 px-4 py-2 text-sm font-medium text-neon transition-colors hover:bg-neon/20 disabled:opacity-40"
+              >
+                <Rocket className="size-4" /> Create Builder
+              </button>
+            </div>
+          )}
+
+          {buildStep === "creating" && (
+            <div className="mt-3 text-sm text-gray-500">Creating builder sandbox…</div>
+          )}
+
+          {buildStep === "editing" && builderSandbox && (
+            <div className="mt-3 space-y-3">
+              <div className="rounded-lg border border-neon/30 bg-neon/5 p-4">
+                <div className="flex items-center gap-3">
+                  <Terminal className="size-5 text-neon" />
+                  <div className="flex-1">
+                    <div className="text-sm font-medium text-gray-100">Builder sandbox: {builderSandbox}</div>
+                    <div className="text-[11px] text-gray-500">Edit files via Terminal or Files page, then Save &amp; Pack below.</div>
+                  </div>
+                  <button
+                    onClick={() => go(`/sandboxes/${builderSandbox}/terminal`)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-gray-400 hover:border-neon/40 hover:text-neon"
+                  >
+                    <Terminal className="size-3.5" /> Open Terminal
+                  </button>
+                  <button
+                    onClick={() => go(`/sandboxes/${builderSandbox}`)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-gray-400 hover:border-neon/40 hover:text-neon"
+                  >
+                    <Server className="size-3.5" /> Details
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-gray-500">Template: <span className="font-mono text-gray-300">{buildName}:{buildVer}</span></span>
+                <button
+                  onClick={saveAndPack}
+                  className="inline-flex items-center gap-2 rounded-lg border border-neon/40 bg-neon/10 px-4 py-2 text-sm font-medium text-neon transition-colors hover:bg-neon/20"
+                >
+                  <Upload className="size-4" /> Save &amp; Pack
+                </button>
+                <button
+                  onClick={() => { setBuildStep("idle"); setBuilderSandbox(null); }}
+                  className="text-xs text-gray-500 underline hover:text-gray-300"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {buildStep === "packing" && (
+            <div className="mt-3 text-sm text-gray-500">
+              Packing: stop → save-template → push to registry…
+            </div>
+          )}
         </Panel>
       )}
 
