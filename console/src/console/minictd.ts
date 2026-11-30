@@ -270,6 +270,7 @@ interface CreateBody {
   external?: { project_id?: string };
   from_snapshot?: string;
   pids_limit?: number;
+  backend?: string; // GĐ4 1b.g: "minict" (default) | "firecracker"
 }
 
 export function toRunSpec(b: CreateBody) {
@@ -287,6 +288,7 @@ export function toRunSpec(b: CreateBody) {
   if (b.resources?.cpus) spec.cpus = String(b.resources.cpus);
   if (b.resources?.memory_mb) spec.memory = `${Math.round(b.resources.memory_mb)}m`;
   if (b.pids_limit) spec.pids_limit = b.pids_limit;
+  if (b.backend) spec.backend = b.backend; // GĐ4 1b.g
   if (ports.length) spec.pasta_ports = ports.map((p) => `${p.host ?? p.container}:${p.container}`);
   return spec;
 }
