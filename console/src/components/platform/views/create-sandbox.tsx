@@ -89,6 +89,8 @@ export function CreateSandboxView({ onNavigate }: { onNavigate: (v: ViewKey) => 
   const [envVars, setEnvVars] = useState<Array<{ key: string; value: string }>>([]);
   const [idle, setIdle] = useState("");
   const [keepAlive, setKeepAlive] = useState(false);
+  // GĐ4 1b.g: backend selector
+  const [backend, setBackend] = useState<"minict" | "firecracker">("minict");
 
   const [phase, setPhase] = useState<Phase>("ready");
   const [result, setResult] = useState<string>("");
@@ -116,8 +118,9 @@ export function CreateSandboxView({ onNavigate }: { onNavigate: (v: ViewKey) => 
     if (Object.keys(env).length) b.env = env;
     if (idle.trim() || keepAlive)
       b.lifecycle = { ...(idle.trim() ? { idle_timeout_secs: Number(idle) } : {}), ...(keepAlive ? { keep_alive: true } : {}) };
+    if (backend !== "minict") b.backend = backend; // GĐ4 1b.g
     return b;
-  }, [minictd, instName, project, image, command, cpu, mem, ports, mode, allow, deny, envVars, idle, keepAlive, maxCpus, maxMem, snap]);
+  }, [minictd, instName, project, image, command, cpu, mem, ports, mode, allow, deny, envVars, idle, keepAlive, maxCpus, maxMem, snap, backend]);
 
   // minictd: preview the RunSpec actually sent to POST /v1/run
   const bodyText = useMemo(() => {
@@ -298,6 +301,21 @@ export function CreateSandboxView({ onNavigate }: { onNavigate: (v: ViewKey) => 
 
             <SectionTitle title="Resource Limits" vi="Giới hạn tài nguyên" right={<Mono className="text-[10px] text-gray-600">02 / 04</Mono>} />
             <div className="mt-5 space-y-6">
+              {/* GĐ4 1b.g: backend selector */}
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-medium text-gray-400">Runtime</span>
+                <Segmented
+                  value={backend}
+                  onChange={(v) => setBackend(v as "minict" | "firecracker")}
+                  options={[
+                    { value: "minict", label: "Container" },
+                    { value: "firecracker", label: "microVM" },
+                  ]}
+                />
+                {backend === "firecracker" && (
+                  <span className="text-[10px] text-amber">requires /dev/kvm</span>
+                )}
+              </div>
               <SliderRow icon={<Cpu className="size-4" />} label="CPU" value={Math.min(cpu, maxCpus)} min={1} max={maxCpus} step={1} onChange={setCpu} display={`${Math.min(cpu, maxCpus)} vCPU`} />
               <SliderRow
                 icon={<MemoryStick className="size-4" />}
