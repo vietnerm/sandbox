@@ -26,6 +26,9 @@ func kvmAvailable() bool {
 	return true
 }
 
+// KvmAvailable is the exported version for cross-package use (minict package).
+func KvmAvailable() bool { return kvmAvailable() }
+
 // Backend is the interface for Firecracker microVM management.
 // The minictd Store calls these methods when --backend=firecracker.
 type Backend interface {
