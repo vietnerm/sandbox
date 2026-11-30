@@ -1,0 +1,32 @@
+# Evidence — #221 Phần 1 network modes (Phiên 51c, D88)
+host: 5.10.134-013.15.kangaroo.al8.x86_64 / 2026-11-30T08:32:31Z
+
+## 1) Daemon standalone: unknown network bridged → 400 ErrInvalidSpec
+400 {"error":"invalid run spec: network \"bridged\" must be \"none\" or \"egress\" (empty = legacy: pasta iff pasta_ports)"}
+
+## 2) Suite xanh: PASS=69 SKIP=10 FAIL=0 (MD74 PASS; MD75 SKIP dev no-tun)
+MD74  #221/D88 network none: 4xx unknown + none+ports conflict + no pasta attach + template carries PASS
+MD75  #221/D88 network egress (env-gated): default route + DNS baked + template carries SKIP
+
+## 3) Mutant-NET (networkPlan accept-all): MD74 đỏ 'unknown network accepted'
+MD74  #221/D88 network none: 4xx unknown + none+ports conflict + no pasta attach + template carries FAIL
+→ revert → xanh lại (run-final RC=0)
+
+## 4) Env-dependent route assert đã đo và BỎ: /proc/net/route trong sandbox
+   dev 5.10 = EPERM (warn-only, README); ip route = AF_NETLINK bị seccomp chặn
+   (rc=1, stdout rỗng — đo được) → assert host-side pasta-pid + Run 2xx route-proof
+
+## 5) Perf: cold path không đổi
+perf-check PASS 2.42 ms / 1244 kB / 2.05 MB (08:30:55)
+
+## 6) CI runner (ubuntu-24.04, kernel 6.x, tun có) — build-test run 46382743940:
+   MD74 PASS; MD75 FAIL "template lost network=egress" — template:md-net-eg-t
+   boot loopback-only vì carry-over Network từ tspec chưa làm (chỉ SeccompProfile
+   D59 được kế thừa). Fix: kế thừa Network theo pattern D59 (request wins).
+   Dev suite xanh lại PASS=69 SKIP=10 FAIL=0 sau fix.
+
+## 7) CI run 46383722992 (fix 1c52082): MD75 VẪN đỏ "template lost network=egress"
+   → nguyên nhân thứ hai đo được: carry-over block nằm SAU networkPlan trong Run
+   (line 147 vs 125) — plan đã tính với Network="" trước khi inherit. Fix thứ hai:
+   hoist template posture block TRƯỚC parsePastaPorts/networkPlan (D59+D88 đọc
+   posture trước khi resolve pasta attach). Dev: PASS=69 SKIP=10 FAIL=0 sau fix.

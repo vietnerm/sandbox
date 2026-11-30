@@ -51,6 +51,7 @@ type ServiceDef struct {
 	Labels     []string  `json:"labels,omitempty"`
 	DependsOn  []string  `json:"depends_on,omitempty"`
 	PastaPorts []string  `json:"pasta_ports,omitempty"` // host:ns forwards via pasta (D67 grammar, #203 d)
+	Network    string    `json:"network,omitempty"`     // #221/D88: "none"|"egress"; "" = legacy (pasta iff pasta_ports)
 	Ready      *ReadyDef `json:"ready,omitempty"`
 }
 
@@ -85,6 +86,26 @@ const (
 // parse time so a bad entry aborts `stack up` before ANY instance starts
 // (a daemon-side rejection would otherwise roll back already-started
 // services for a purely static config error).
+// validateNetworkStack mirrors the daemon's networkPlan (#221/D88)
+// fail-closed at stack-parse time so `stack up` reports a bad network
+// value before any service is created. Same accepted set: "" (legacy),
+// "none" (loopback — conflicts with pasta_ports), "egress".
+func validateNetworkStack(network string, pastaPorts []string) error {
+	switch network {
+	case "":
+		return nil
+	case "none":
+		if len(pastaPorts) > 0 {
+			return fmt.Errorf("network=none conflicts with %d declared pasta_ports — declare network=egress to keep them", len(pastaPorts))
+		}
+		return nil
+	case "egress":
+		return nil
+	default:
+		return fmt.Errorf("network %q must be \"none\" or \"egress\" (empty = legacy: pasta iff pasta_ports)", network)
+	}
+}
+
 func validatePastaPortsStack(entries []string) error {
 	if len(entries) == 0 {
 		return nil
@@ -189,6 +210,9 @@ func parseStack(path string) (*StackFile, error) {
 		if err := validatePastaPortsStack(svc.PastaPorts); err != nil {
 			return nil, fmt.Errorf("stack: service %q: %w", name, err)
 		}
+		if err := validateNetworkStack(svc.Network, svc.PastaPorts); err != nil {
+			return nil, fmt.Errorf("stack: service %q: %w", name, err)
+		}
 		if err := validateReady(name, svc.Ready); err != nil {
 			return nil, err
 		}
@@ -256,6 +280,7 @@ func stackUp(ctx context.Context, rt contract.Runtime, sf *StackFile) error {
 			Volumes:    svc.Mounts,
 			Labels:     svc.Labels,
 			PastaPorts: svc.PastaPorts, // #203 d: map 1:1 (daemon re-validates fail-closed)
+			Network:    svc.Network,    // #221/D88: map 1:1 (daemon re-validates fail-closed)
 		}
 		if svc.PidsLimit > 0 {
 			spec.PidsLimit = svc.PidsLimit

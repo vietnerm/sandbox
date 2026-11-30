@@ -442,7 +442,20 @@ export function SandboxDetailView() {
                 <Row k="block">{info?.egress_deny?.length ? <Mono>{info.egress_deny.join(", ")}</Mono> : "—"}</Row>
               </>
             ) : (
-              <Row k="netns">loopback + pasta port-forward</Row>
+              <>
+              {/* #221/D88: explicit network mode + declared pasta binds
+                  (HostIp 127.0.0.1 = #220 default bind, 0.0.0.0 = public). */}
+              <Row k="network">
+                {sandbox.network_mode === "egress"
+                  ? "egress — Internet + DNS (pasta)"
+                  : sandbox.network_mode === "none"
+                    ? "none — loopback only"
+                    : "default (legacy) — loopback"}
+              </Row>
+              <Row k="in (pasta)">
+                {sandbox.pasta_bindings?.length ? <Mono>{sandbox.pasta_bindings.join(", ")}</Mono> : "none"}
+              </Row>
+              </>
             )}
             <Row k="ports">{ports.length ? <Mono>{ports.join(", ")}</Mono> : "none"}</Row>
             <Row k="preview">

@@ -72,3 +72,15 @@
   "đợi chưa ready" (flaky class) hay listener giả (nc -l sẽ cho True — sai hướng).
 - Áp dụng: MD25b 2 pha (True guard + False control) với `.get` default khác nhau
   ở mỗi pha để chống map-thiếu-key; pkill trailing anchor tận dụng --port là arg cuối.
+
+## Nguồn 8 — network mode none|egress + policy design (#221, Phiên 51c)
+- URL: pasta(1) bản pin (conf.c fwd_rule_parse — default "auto", cú pháp
+  [ADDR/]PORTS, keyword none/auto — đã đo 11-27 #220); OpenAI E2B agent-sandbox
+  egress-proxy pattern + podman rootless netavark/pasta wiring (2 nguồn ngoài).
+- Tóm tắt: pasta giải quyết egress all-or-nothing (IP-level, không domain-level);
+  allowlist domain chỉ làm được ở userspace (HTTP CONNECT proxy) hoặc packet-level
+  trong userns-netns (nftables — rủi ro kernel/AppArmor userns cần đo). Owner issue
+  #221 chọn đúng 2 hướng này để so sánh. Route-assert trong sandbox không có cách
+  chạy-mọi-nơi: /proc EPERM warn-only (5.10) + AF_NETLINK bị seccomp chặn ⇒ assert
+  host-side (pasta-pid + spawnPasta readiness) là deterministic duy nhất.
+- Áp dụng: networkPlan (D88) + MD74/MD75 + network-policy.md (design chờ duyệt).

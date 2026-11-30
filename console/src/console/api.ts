@@ -106,6 +106,11 @@ export interface Sandbox {
   egress_mode?: NetMode;
   egress_deny?: string[];
   ports: number[];
+  // #221/D88 (minictd): network mode + declared pasta binds, docker-parity
+  // (HostConfig.NetworkMode + NetworkSettings.Ports from inspect). OSS
+  // callers never set these — optional.
+  network_mode?: "none" | "egress" | "default";
+  pasta_bindings?: string[];
   preview?: { url: string; port?: number; status: string };
   visibility: string;
   idle_policy: string;

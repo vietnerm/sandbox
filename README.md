@@ -43,6 +43,7 @@ Nhãn theo Track M M1 (manifest §9, D74): `sẵn sàng` = e2e xanh trên CI; `t
 | Overlayfs rootless (zero-copy rootfs) | sẵn sàng | MD44-46 PASS CI kernel 7.x |
 | Landlock LSM (ro-root + fail-closed) | sẵn sàng | LL1-3 PASS CI kernel 7.x |
 | Port-forward pasta config-side | thử nghiệm | MD47-49 + MD70 env-gated /dev/net/tun; mặc định fail-closed: bind 127.0.0.1, auto forwarding bỏ (chỉ `pasta_ports`), ns→host + gateway mapping chặn (`public/` opt-in) (#220) |
+| Network mode `none\|egress` (spec.network) | sẵn sàng | MD74 PASS mọi nơi (4xx unknown + conflict + không attach + template mang theo); MD75 egress env-gated tun — Run 2xx = route-proof qua spawnPasta readiness (#221/D88) |
 | cgroups v2 quota (memory/cpu/pids) | thử nghiệm | CG0-5 cần sudo bootstrap CI |
 | PTY terminal (vi/top/REPL) | thử nghiệm | host-side PTY + ready handshake (#206 D77); MD62 PASS dev 5.10 + runner; giữ `thử nghiệm` tới khi MD62 xanh ổn định trên CI |
 | systemd `--user` unit | thử nghiệm | MD22 chỉ verify cú pháp |

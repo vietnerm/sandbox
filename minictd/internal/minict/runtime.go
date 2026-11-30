@@ -112,11 +112,41 @@ func (s *Store) Run(ctx context.Context, spec contract.RunSpec) (string, error) 
 			return "", fmt.Errorf("%w: port %d held by instance %s", ErrPortInUse, p, holder)
 		}
 	}
+	// D59 (issue #139): a template carries the seccomp_profile of the saved
+	// instance — its saved posture, not just its filesystem (save-template
+	// copies spec.json; D56). The request's explicit seccomp_profile wins
+	// (operator override); the inherited one is written back into the new
+	// instance's spec.json below (writeJSON), so the setns exec enforces
+	// the same allowlist the payload got. Name is validName-checked before
+	// it becomes a path (R1 parity with rootfs.go).
+	if spec.SeccompProfile == "" && strings.HasPrefix(spec.Image, "template:") {
+		if arg := strings.TrimPrefix(spec.Image, "template:"); arg != "" && validName(arg) == nil {
+			var tspec contract.RunSpec
+			if err := s.readJSON(filepath.Join(s.templatesDir(), arg, fSpec), &tspec); err == nil {
+				spec.SeccompProfile = tspec.SeccompProfile
+				// #221/D88: the network mode is a saved POSTURE, same class
+				// as the seccomp allowlist — a template saved with none/egress
+				// keeps it unless the request declares a network explicitly
+				// (request wins, D59 parity). Measured on CI: without this
+				// carry-over a template saved with egress booted loopback-only
+				// (MD75 red "template lost network=egress").
+				if spec.Network == "" {
+					spec.Network = tspec.Network
+				}
+			}
+		}
+	}
 	// D67 (issue #165): pasta forwards validated fail-closed BEFORE any
 	// state/dir churn (clear 4xx instead of a pasta-side death later),
 	// and cross-instance host-bind collisions detected up front (S6
 	// posture carried over to pasta forwards).
 	fwds, err := parsePastaPorts(spec.PastaPorts)
+	if err != nil {
+		return "", err
+	}
+	// #221/D88: resolve the network mode BEFORE any state/dir churn —
+	// a bad spec.Network or a none+ports conflict is a clear 4xx.
+	attach, err := networkPlan(spec.Network, fwds)
 	if err != nil {
 		return "", err
 	}
@@ -131,21 +161,6 @@ func (s *Store) Run(ctx context.Context, spec contract.RunSpec) (string, error) 
 	}
 	// CG1/S2: resolve the cgroup manager once so renderSpec can note the
 	// true enforcement posture (cgroup mapping vs fallback).
-	// D59 (issue #139): a template carries the seccomp_profile of the saved
-	// instance — its saved posture, not just its filesystem (save-template
-	// copies spec.json; D56). The request's explicit seccomp_profile wins
-	// (operator override); the inherited one is written back into the new
-	// instance's spec.json below (writeJSON), so the setns exec enforces
-	// the same allowlist the payload got. Name is validName-checked before
-	// it becomes a path (R1 parity with rootfs.go).
-	if spec.SeccompProfile == "" && strings.HasPrefix(spec.Image, "template:") {
-		if arg := strings.TrimPrefix(spec.Image, "template:"); arg != "" && validName(arg) == nil {
-			var tspec contract.RunSpec
-			if err := s.readJSON(filepath.Join(s.templatesDir(), arg, fSpec), &tspec); err == nil {
-				spec.SeccompProfile = tspec.SeccompProfile
-			}
-		}
-	}
 	cgAvail := s.cgroupManager().Avail
 	// D66 (issue #162): overlayfs rootfs when MINICT_OVERLAY=1. Resolved
 	// BEFORE renderSpec (the directive must be in the .mspec the payload
@@ -179,7 +194,7 @@ func (s *Store) Run(ctx context.Context, spec contract.RunSpec) (string, error) 
 	// note, not an error; any pasta failure below fails the whole Run so
 	// no dead resolver survives.
 	var gw string
-	if len(fwds) > 0 {
+	if attach { // #221/D88: egress needs DNS even with zero declared forwards
 		gw = hostDefaultGW("/proc/net/route")
 		notes = append(notes, s.bakeResolver(dir, ovl != nil, gw)...)
 	}
@@ -203,7 +218,7 @@ func (s *Store) Run(ctx context.Context, spec contract.RunSpec) (string, error) 
 	var pastaPID int
 	var pastaTicks uint64
 	var pastaMs int64
-	if len(fwds) > 0 {
+	if attach {
 		pastaPID, pastaMs, err = s.spawnPasta(spec.Name, dir, pid, fwds, gw)
 		if err != nil {
 			return "", err
@@ -328,6 +343,23 @@ func (s *Store) Inspect(ctx context.Context, name string) (*contract.ContainerJS
 		}
 	}
 	cj.HostConfig.PidsLimit = int64(spec.PidsLimit)
+	// #221/D88: network mode + declared pasta forwards in docker inspect
+	// shape (HostConfig.NetworkMode + NetworkSettings.Ports, HostIp
+	// "127.0.0.1" default-bind or "0.0.0.0" public opt-in) — display-only,
+	// parsed from spec.json, never probed live.
+	cj.HostConfig.NetworkMode = spec.Network
+	if fwds, err := parsePastaPorts(spec.PastaPorts); err == nil && len(fwds) > 0 {
+		ports := make(map[string][]contract.PortBinding, len(fwds))
+		for _, f := range fwds {
+			ip := "127.0.0.1"
+			if f.Public {
+				ip = "0.0.0.0"
+			}
+			key := fmt.Sprintf("%d/%s", f.NS, f.Proto)
+			ports[key] = append(ports[key], contract.PortBinding{HostIp: ip, HostPort: strconv.Itoa(f.Host)})
+		}
+		cj.NetworkSettings.Ports = ports
+	}
 
 	// No bridge network: loopback-only netns (D17). IPAddress stays "" and
 	// BridgeIP() returns "" — see contract.ContainerJSON.
@@ -557,6 +589,12 @@ func (s *Store) Start(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("start %s: %w", name, err)
 	}
+	// #221/D88: same network-mode resolution as Run (Start re-validates —
+	// the spec may have been written by an older daemon before #221).
+	attach, err := networkPlan(spec.Network, fwds)
+	if err != nil {
+		return fmt.Errorf("start %s: %w", name, err)
+	}
 	pastaHeld, err := s.pastaPortsHeldBy(name)
 	if err != nil {
 		return err
@@ -571,7 +609,7 @@ func (s *Store) Start(ctx context.Context, name string) error {
 	// overlay). Fail-soft notes only.
 	var gw string
 	var pastaNotes []string
-	if len(fwds) > 0 {
+	if attach { // #221/D88: egress needs DNS even with zero declared forwards
 		gw = hostDefaultGW("/proc/net/route")
 		pastaNotes = append(pastaNotes, s.bakeResolver(s.dir(name), st.Overlay, gw)...)
 	}
@@ -591,7 +629,7 @@ func (s *Store) Start(ctx context.Context, name string) error {
 	// survive so a fixed host can Start again.
 	var pastaPID int
 	var pastaTicks uint64
-	if len(fwds) > 0 {
+	if attach {
 		ppid, pms, perr := s.spawnPasta(name, s.dir(name), pid, fwds, gw)
 		if perr != nil {
 			s.killBestEffort(pid, 500*time.Millisecond)

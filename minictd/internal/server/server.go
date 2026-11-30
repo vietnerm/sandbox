@@ -299,6 +299,8 @@ func mapErr(w http.ResponseWriter, err error) {
 		return
 	case errors.Is(err, minict.ErrInvalidName):
 		writeErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, minict.ErrInvalidSpec):
+		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, contract.ErrNotFound):
 		writeErr(w, http.StatusNotFound, contract.ErrNotFound.Error())
 	case errors.Is(err, minict.ErrNotRunning):

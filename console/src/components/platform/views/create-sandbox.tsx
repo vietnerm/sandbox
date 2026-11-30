@@ -85,6 +85,9 @@ export function CreateSandboxView({ onNavigate }: { onNavigate: (v: ViewKey) => 
   const [mode, setMode] = useState<NetMode>("allowlist");
   const [allow, setAllow] = useState("");
   const [deny, setDeny] = useState("");
+  // #221/D88: "Cho phép Internet" (minictd) — off = spec.network "none"
+  // (loopback-only), on = "egress" (pasta attach, #220 fail-closed defaults).
+  const [egress, setEgress] = useState(false);
   // env + lifecycle
   const [envVars, setEnvVars] = useState<Array<{ key: string; value: string }>>([]);
   const [idle, setIdle] = useState("");
@@ -119,8 +122,9 @@ export function CreateSandboxView({ onNavigate }: { onNavigate: (v: ViewKey) => 
     if (idle.trim() || keepAlive)
       b.lifecycle = { ...(idle.trim() ? { idle_timeout_secs: Number(idle) } : {}), ...(keepAlive ? { keep_alive: true } : {}) };
     if (backend !== "minict") b.backend = backend; // GĐ4 1b.g
+    if (minictd) b.egress = egress; // #221/D88
     return b;
-  }, [minictd, instName, project, image, command, cpu, mem, ports, mode, allow, deny, envVars, idle, keepAlive, maxCpus, maxMem, snap, backend]);
+  }, [minictd, instName, project, image, command, cpu, mem, ports, mode, allow, deny, envVars, idle, keepAlive, maxCpus, maxMem, snap, backend, egress]);
 
   // minictd: preview the RunSpec actually sent to POST /v1/run
   const bodyText = useMemo(() => {
@@ -364,6 +368,28 @@ export function CreateSandboxView({ onNavigate }: { onNavigate: (v: ViewKey) => 
                   <Plus className="size-3.5" /> Add port <span className="text-gray-600">(max {maxPorts})</span>
                 </button>
               </div>
+
+              {/* #221/D88: explicit Internet egress switch (minictd) — pasta
+                  without declaring ports; #220 fail-closed inbound defaults. */}
+              {minictd && (
+                <button
+                  onClick={() => setEgress((v) => !v)}
+                  role="switch"
+                  aria-checked={egress}
+                  aria-label="Cho phép Internet (egress)"
+                  className="flex w-full items-center justify-between rounded-lg border border-line bg-navy/40 px-3 py-2.5 text-left transition-colors hover:border-neon/30"
+                >
+                  <span className="space-y-0.5">
+                    <span className="block text-xs text-gray-300">Cho phép Internet (egress)</span>
+                    <span className="block text-[10px] text-gray-500">
+                      {egress ? "network=egress — pasta gắn kèm Internet + DNS, không cần khai port" : "network=none — chỉ loopback, không ra ngoài (mặc định)"}
+                    </span>
+                  </span>
+                  <span className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${egress ? "bg-neon/70" : "bg-gray-700"}`}>
+                    <span className={`absolute top-0.5 size-4 rounded-full bg-gray-200 transition-all ${egress ? "left-[18px]" : "left-0.5"}`} />
+                  </span>
+                </button>
+              )}
 
               {!minictd && (<>
               <div className="space-y-2">
