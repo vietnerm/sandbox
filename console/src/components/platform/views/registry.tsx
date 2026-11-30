@@ -1,18 +1,15 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Boxes, Download, ExternalLink, Search, Server } from "lucide-react";
+import { Boxes, Download, Search, Server, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { get, type Sandbox as ApiSandbox } from "@/console/api";
-import { navigate as go } from "@/console/ui";
-import { isDemo } from "@/console/api";
+import { get, post } from "@/console/api";
 import { usePlatform } from "@/lib/platform-store";
-import { cn } from "@/lib/utils";
-import { Mono, PageHeader, Panel, SectionTitle, StatusPill } from "../primitives";
+import { Mono, PageHeader, Panel, SectionTitle } from "../primitives";
 
-/* Registry browser page: enter a registry URL, fetch index.json via the
-   daemon proxy (GET /v1/registry/index?url=...), display available
-   templates, show CLI pull command per template. Issue #250. */
+/* Registry browser page: browse registry index.json, pull templates into
+   the daemon store, push daemon templates to the local registry.
+   Issue #250 (browse) + #252 (push/pull endpoints). */
 
 interface RegistryEntry {
   name: string;
@@ -42,6 +39,10 @@ export function RegistryView({ id }: { id: string }) {
   const [loading, setLoading] = useState(false);
   const [index, setIndex] = useState<RegistryIndex | null>(null);
   const [error, setError] = useState("");
+  const [pulling, setPulling] = useState<string | null>(null);
+  const [pushName, setPushName] = useState("");
+  const [pushVer, setPushVer] = useState("1.0");
+  const [pushing, setPushing] = useState(false);
 
   const browse = useCallback(async () => {
     if (!url.trim()) return;
@@ -63,18 +64,54 @@ export function RegistryView({ id }: { id: string }) {
     }
   }, [url, insecure]);
 
-  const pullCmd = (e: RegistryEntry) => {
-    const base = url.trim().replace(/\/index\.json$/, "");
-    const flag = insecure ? " --insecure" : "";
-    return `sandbox template pull ${base}/${e.name}:${e.version}${flag}`;
+  const pullTemplate = async (e: RegistryEntry) => {
+    setPulling(`${e.name}:${e.version}`);
+    try {
+      const regUrl = url.trim();
+      await post("/v1/registry/pull", { url: regUrl, name: e.name, version: e.version });
+      toast.success(`Pulled ${e.name}:${e.version} into template store`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Pull failed";
+      toast.error(msg);
+    } finally {
+      setPulling(null);
+    }
+  };
+
+  const pushTemplate = async () => {
+    if (!pushName.trim() || !pushVer.trim()) return;
+    setPushing(true);
+    try {
+      const res = await post<{ name: string; version: string; sha256: string; size_bytes: number }>(
+        "/v1/registry/push",
+        { name: pushName.trim(), version: pushVer.trim() },
+      );
+      toast.success(`Pushed ${res.name}:${res.version} (${fmtSize(res.size_bytes)})`);
+      setPushName("");
+      // Auto-browse local registry if URL is the local one
+      if (url.includes("/registry/index.json")) {
+        browse();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Push failed";
+      toast.error(msg);
+    } finally {
+      setPushing(false);
+    }
+  };
+
+  const useLocalRegistry = () => {
+    setUrl(`${window.location.origin}/registry/index.json`);
+    setInsecure(true);
   };
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
       <PageHeader title="Registry" vi="Kho template từ xa" />
 
+      {/* Browse section */}
       <Panel className="mt-6 p-6">
-        <SectionTitle title="Registry URL" vi="Địa chỉ kho" />
+        <SectionTitle title="Browse Registry" vi="Duyệt kho" />
         <div className="mt-3 flex items-center gap-3">
           <input
             type="text"
@@ -96,21 +133,65 @@ export function RegistryView({ id }: { id: string }) {
             <Search className="size-4" /> Browse
           </button>
         </div>
-        {insecure && (
-          <p className="mt-2 text-[11px] text-amber">Insecure mode: HTTP allowed for localhost only (HTTPS required otherwise).</p>
-        )}
+        <div className="mt-2 flex items-center gap-3">
+          <button
+            onClick={useLocalRegistry}
+            className="text-[11px] text-gray-500 underline hover:text-gray-300"
+          >
+            Use local daemon registry ({window.location.origin}/registry/)
+          </button>
+          {insecure && (
+            <span className="text-[11px] text-amber">Insecure: HTTP localhost only</span>
+          )}
+        </div>
       </Panel>
 
+      {/* Push section — push daemon template to local registry */}
+      {canWrite && (
+        <Panel className="mt-4 p-6">
+          <SectionTitle title="Push to Local Registry" vi="Đẩy template lên kho" />
+          <p className="mt-1 text-[11px] text-gray-500">
+            Pack a daemon template into the local registry directory (--registry-dir). Creates tar.gz + sha256 + updates index.json.
+          </p>
+          <div className="mt-3 flex items-center gap-3">
+            <input
+              type="text"
+              value={pushName}
+              onChange={(e) => setPushName(e.target.value)}
+              placeholder="template name (from Templates page)"
+              className="h-10 flex-1 rounded-lg border border-line bg-navy/60 px-3 font-mono text-sm text-gray-100 placeholder:text-gray-600 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <input
+              type="text"
+              value={pushVer}
+              onChange={(e) => setPushVer(e.target.value)}
+              placeholder="1.0"
+              className="h-10 w-24 rounded-lg border border-line bg-navy/60 px-3 font-mono text-sm text-gray-100 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <button
+              onClick={pushTemplate}
+              disabled={pushing || !pushName.trim() || !pushVer.trim()}
+              className="inline-flex items-center gap-2 rounded-lg border border-neon/40 bg-neon/10 px-4 py-2 text-sm font-medium text-neon transition-colors hover:bg-neon/20 disabled:opacity-40"
+            >
+              <Upload className="size-4" /> {pushing ? "Packing…" : "Push"}
+            </button>
+          </div>
+        </Panel>
+      )}
+
+      {/* Error */}
       {error && (
         <Panel className="mt-4 border-danger/30 bg-danger/5 p-4 text-sm text-danger">
           {error}
         </Panel>
       )}
 
+      {/* Loading */}
       {loading && (
         <Panel className="mt-4 p-6 text-center text-sm text-gray-500">Fetching registry index…</Panel>
       )}
 
+      {/* Template list */}
       {index && index.templates.length > 0 && (
         <Panel className="mt-4 p-6">
           <SectionTitle title={`Templates (${index.templates.length})`} vi="Danh sách template" right={<Mono className="text-[10px] text-gray-500">v{index.version}</Mono>} />
@@ -129,27 +210,32 @@ export function RegistryView({ id }: { id: string }) {
                     <span>{e.created}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="hidden lg:block">
-                    <code className="rounded bg-navy/60 px-2 py-1 text-[10px] text-gray-400">{pullCmd(e)}</code>
-                  </div>
+                {canWrite && (
                   <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(pullCmd(e));
-                      toast.success("Pull command copied");
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-gray-400 hover:border-neon/40 hover:text-neon"
-                    title="Copy pull command"
+                    onClick={() => pullTemplate(e)}
+                    disabled={pulling === `${e.name}:${e.version}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neon/40 bg-neon/10 px-3 py-1.5 text-xs font-medium text-neon transition-colors hover:bg-neon/20 disabled:opacity-40"
+                    title="Pull into daemon template store (sha256 verified, secureUnpack)"
                   >
-                    <Download className="size-3.5" /> Pull
+                    <Download className="size-3.5" />
+                    {pulling === `${e.name}:${e.version}` ? "Pulling…" : "Pull"}
                   </button>
-                </div>
+                )}
+                <button
+                  onClick={() => {
+                    const base = url.trim().replace(/\/index\.json$/, "");
+                    const flag = insecure ? " --insecure" : "";
+                    navigator.clipboard.writeText(`sandbox template pull ${base}/${e.name}:${e.version}${flag}`);
+                    toast.success("CLI command copied");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-gray-400 hover:border-neon/40 hover:text-neon"
+                  title="Copy CLI pull command"
+                >
+                  <span className="font-mono text-[10px]">CLI</span>
+                </button>
               </div>
             ))}
           </div>
-          <p className="mt-4 text-[11px] text-gray-500">
-            Pull via CLI: <code className="font-mono">sandbox template pull &lt;url&gt;/&lt;name&gt;:&lt;ver&gt;</code> — sha256 verified, secureUnpack.
-          </p>
         </Panel>
       )}
 
