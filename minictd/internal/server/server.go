@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -86,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 	// GĐ3 mục 1: read-only artifact lists for the console (#128/#130 residual)
 	mux.HandleFunc("GET /v1/templates", s.handleListTemplates)
 	mux.HandleFunc("GET /v1/backups", s.handleListBackups)
+	mux.HandleFunc("GET /v1/registry/index", s.handleRegistryIndex)            // issue #250: proxy fetch index.json
 	mux.HandleFunc("POST /v1/templates/{name}/remove", s.handleRemoveTemplate) // GĐ3 mục 1
 	mux.HandleFunc("POST /v1/backups/{name}/remove", s.handleRemoveBackup)
 
@@ -736,4 +738,41 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	name := nameOf(r)
 	prepare := func() (int, string, error) { return s.store.PrepareTerminal(name) }
 	s.term.ServeWS(w, r, s.token, s.wsOriginAllow, prepare)
+}
+
+// handleRegistryIndex proxies a fetch of index.json from a registry URL
+// (issue #250). HTTPS only (HTTP only for loopback with ?insecure=1).
+// Returns the JSON as-is for the console to display.
+func (s *Server) handleRegistryIndex(w http.ResponseWriter, r *http.Request) {
+	rawURL := r.URL.Query().Get("url")
+	if rawURL == "" {
+		writeErr(w, http.StatusBadRequest, "missing url parameter")
+		return
+	}
+	insecure := r.URL.Query().Get("insecure") == "1"
+	if !insecure && !strings.HasPrefix(rawURL, "https://") {
+		writeErr(w, http.StatusBadRequest, "url must be HTTPS (or ?insecure=1 for loopback)")
+		return
+	}
+	if insecure && strings.HasPrefix(rawURL, "http://") {
+		// allow HTTP only for loopback
+		host := strings.TrimPrefix(rawURL, "http://")
+		if !strings.HasPrefix(host, "127.0.0.1") && !strings.HasPrefix(host, "localhost") {
+			writeErr(w, http.StatusBadRequest, "insecure HTTP only for 127.0.0.1/localhost")
+			return
+		}
+	}
+	resp, err := http.Get(rawURL)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("registry fetch: %v", err))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("registry returned %d", resp.StatusCode))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 1<<20)) // 1 MiB max
 }
