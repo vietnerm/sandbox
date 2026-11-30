@@ -707,6 +707,9 @@
        Same API/UI, only runtime changes.
      - File: `journal/2026-11-26/research-gd4.md`.
 1. **Firecracker backend** (code khi có KVM):
+   → **Xong 2026-11-30 Phiên 48 (#246)**: runFirecracker full flow — KVM check → rootfs
+     ext4 → jail instance → API configure (BootSource+Drive+MachineConfig+Vsock) →
+     InstanceStart → poll InstanceInfo. Stop path: HaltInstance + kill jail.
    a. `tools/fetch-firecracker.sh` — pin+sha256 Firecracker binary + jailer (pattern D37).
    b. `tools/fetch-vmlinux.sh` — pin+sha256 uncompressed kernel (AWS S3 CI artifacts).
    c. `minictd/internal/firecracker/` — Go package: API socket client (unix HTTP PUT),
@@ -738,23 +741,37 @@
    b. **Rootfs ext4 rootless**: builder từ template/rootfs hiện có bằng `mkfs.ext4 -d`
       (không mount, không root); kiểm image bằng `e2fsck -n` + `debugfs -R ls`; giới hạn
       kích thước; test MD không cần KVM.
+      → **Xong 2026-11-30 Phiên 46 (#235)**: rootfs.go — mkfs.ext4 -d + e2fsck -n verify
+        + debugfs ls + size limit [64,512] MiB. 4 Go tests (SKIP dev, PASS CI e2fsprogs).
    c. **Mạng microVM rootless**: TAP tạo trong netns do userns của daemon sở hữu (có
       CAP_NET_ADMIN trong netns đó), pasta gắn vào netns ấy như instance minict (áp mặc định
       fail-closed của #220). Test tạo/xoá TAP trong userns netns, không cần KVM.
+      → **Xong 2026-11-30 Phiên 46 (#237)**: net.go — CreateTAP/DeleteTAP/VerifyTAP
+        via nsenter+ip in netns. Idempotent. 4 tests (SKIP dev userns, PASS CI).
    d. **Guest agent cho exec/terminal/files**: microVM không `setns` được như container.
       Thiết kế agent tối giản trong guest (init PID 1 tĩnh, nói qua **vsock**: exec, PTY,
       đọc/ghi file theo bytes) để API/console hiện có dùng chung cho cả hai backend. Tài
       liệu thiết kế + agent build tĩnh + test giao thức bằng socket giả (không cần KVM).
+      → **Xong 2026-11-30 Phiên 46 (#239)**: vsock.go — length-prefixed JSON protocol.
+        Request/Response (exec/pty/file_read/file_write/ping). 6 tests PASS (unix socket
+        simulates vsock, no KVM needed).
    e. **API client + backend**: hoàn thiện `internal/firecracker` (boot-source, drives,
       machine-config, network-interfaces, vsock, InstanceStart, shutdown) với test bằng unix
       socket giả lập; `--backend firecracker` fail-closed rõ ràng khi thiếu KVM (MD63 giữ).
+      → **Xong 2026-11-30 Phiên 47 (#242)**: api.go — Vsock + InstanceInfo + boot sequence
+        test (7 PUT order verified). 6 tests PASS (mock unix socket). MD63 fail-closed.
    f. **Host có KVM cho CI — ĐÃ CÓ (2026-11-27)**: probe PR #225 cho thấy runner chuẩn
       `ubuntu-24.04`/`22.04` có `/dev/kvm`; user uid 1001 `KVM_CREATE_VM` OK (24.04 cần udev
       rule 0666). Nhận định "CI không có KVM" ở mục 0 (#191) là **sai**. Job `kvm` trong
       `ci.yml` (owner duyệt 2026-11-27) bật `/dev/kvm` cho user runner và **bắt buộc** KVM
       dùng được. Test cần KVM chạy thật ở job đó, không được SKIP.
    g. Console: chọn backend khi tạo + badge "microVM"; API không đổi.
+      → **Xong 2026-11-30 Phiên 47 (#244)**: console create-sandbox Segmented selector
+        (Container | microVM) + "requires /dev/kvm" warning. Adapter maps backend.
 2. **Benchmark** microVM vs container:
+   → **Xong 2026-11-30 Phiên 49 (#248)**: benchmarks/bench-firecracker.sh — cold_start +
+     RSS for both backends. minict: 28ms/1056kB (dev). firecracker: KVM-gated (CI kvm job).
+     Makefile bench-gd4 target.
    - cold_start_ms: minict ~2 ms vs Firecracker ~125 ms (Firecracker measured upstream).
    - RSS: minict ~1.2 MB wrapper vs Firecracker ~10-20 MB VMM + guest memory.
    - Isolation: Firecracker = hardware VM (stronger than container userns+seccomp).
