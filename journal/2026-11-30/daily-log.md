@@ -83,3 +83,23 @@ Issue: #246 | PR: #247 | CI 8/8 | DAY PASS — GĐ4 mục 1 full boot flow
 === SDDA REPORT — 2026-11-30 (Phiên 49) ===
 Issue: #248 | PR: #249 | CI 8/8 | DAY PASS — GĐ4 DoD đạt (code-wise)
 ================================
+
+## Phiên 50 — Registry UI (#250, PR #251 squash `e40d5c5`)
+
+Owner yêu cầu: Track M3 CLI template push|pull xong (#215) nhưng chưa có UI registry.
+
+### Daemon
+- GET /v1/registry/index?url=<URL>: proxy fetch index.json (HTTPS only, HTTP
+  loopback ?insecure=1, max 1 MiB). Avoids CORS.
+
+### Console
+- registry.tsx: Registry page — URL input + Browse → daemon proxy → list
+  templates (name, version, size, sha256, created). Copy CLI pull command.
+- sidebar.tsx: "Registry" menu (Boxes icon, "Kho từ xa").
+- ViewKey + features + app-shell + adapter wiring.
+
+tsc+next build clean. go build+vet OK. check-docs PASS. CI 8/8.
+
+=== SDDA REPORT — 2026-11-30 (Phiên 50) ===
+Issue: #250 | PR: #251 | CI 8/8 | DAY PASS — registry UI hoàn tất
+================================
