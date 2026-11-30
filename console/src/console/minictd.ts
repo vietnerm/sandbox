@@ -645,6 +645,14 @@ export async function minictdApi<T>(method: string, fullPath: string, body?: unk
     const fullUrl = `/v1/registry/index?url=${encodeURIComponent(regUrl)}${insecure ? "&insecure=1" : ""}`;
     return r(await json("GET", fullUrl));
   }
+  // Issue #252: registry push (pack daemon template → registry blob)
+  if (path === "/v1/registry/push" && method === "POST") {
+    return r(await json("POST", "/v1/registry/push", body));
+  }
+  // Issue #252: registry pull (fetch + sha256 verify + SecureUnpack into template store)
+  if (path === "/v1/registry/pull" && method === "POST") {
+    return r(await json("POST", "/v1/registry/pull", body));
+  }
 
   return unsupported(method, path);
 }
