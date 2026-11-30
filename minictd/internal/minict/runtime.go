@@ -660,6 +660,12 @@ func (s *Store) Stop(ctx context.Context, name string, timeoutSec int) error {
 		return nil // docker stop on a stopped container is a no-op
 	}
 
+	// GĐ4: if this is a firecracker microVM, use the firecracker stop path.
+	if st.ExecMode == "firecracker" {
+		s.eventLog("stop", name, "ok", start, "backend", "firecracker")
+		return s.stopFirecracker(ctx, name, timeoutSec)
+	}
+
 	grace := 10 * time.Second
 	if timeoutSec <= 0 {
 		grace = 0 // docker stop --time=0: immediate SIGKILL path
