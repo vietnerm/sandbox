@@ -34,6 +34,8 @@ package main
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -84,6 +86,91 @@ type registryEntry struct {
 
 // blobName is the on-disk/wire name of a template blob.
 func blobName(name, version string) string { return name + "-" + version + ".tar.gz" }
+
+// ── ed25519 signing (Track M3e, issue #258) ──────────────────────────────── */
+
+// signIndex signs the index.json content with an ed25519 private key.
+// Writes index.json.sig (64-byte raw signature) next to index.json.
+func signIndex(regDir, keyPath string) error {
+	keyData, err := os.ReadFile(keyPath)
+	if err != nil {
+		return fmt.Errorf("--sign-key: %w", err)
+	}
+	if len(keyData) < ed25519.PrivateKeySize {
+		return fmt.Errorf("--sign-key: key too short (%d bytes, need %d)", len(keyData), ed25519.PrivateKeySize)
+	}
+	priv := ed25519.PrivateKey(keyData[:ed25519.PrivateKeySize])
+
+	indexPath := filepath.Join(regDir, "index.json")
+	indexData, err := os.ReadFile(indexPath)
+	if err != nil {
+		return fmt.Errorf("read index.json: %w", err)
+	}
+	sig := ed25519.Sign(priv, indexData)
+	return os.WriteFile(filepath.Join(regDir, "index.json.sig"), sig, 0o644)
+}
+
+// verifyIndex verifies the index.json signature with an ed25519 public key.
+// Returns nil if valid, error if missing/sinvalid (fail-closed).
+func verifyIndex(c *http.Client, root, keyPath string) error {
+	keyData, err := os.ReadFile(keyPath)
+	if err != nil {
+		return fmt.Errorf("--trust-key: %w", err)
+	}
+	if len(keyData) < ed25519.PublicKeySize {
+		return fmt.Errorf("--trust-key: key too short (%d bytes, need %d)", len(keyData), ed25519.PublicKeySize)
+	}
+	pub := ed25519.PublicKey(keyData[:ed25519.PublicKeySize])
+
+	// Fetch index.json
+	idxResp, err := fetchGet(c, root+"/index.json")
+	if err != nil {
+		return fmt.Errorf("fetch index.json: %w", err)
+	}
+	idxData, err := io.ReadAll(io.LimitReader(idxResp.Body, 1<<20))
+	idxResp.Body.Close()
+	if err != nil {
+		return fmt.Errorf("read index.json: %w", err)
+	}
+
+	// Fetch index.json.sig
+	sigResp, err := fetchGet(c, root+"/index.json.sig")
+	if err != nil {
+		return fmt.Errorf("fetch index.json.sig: %w (is the registry signed?)", err)
+	}
+	sigData, err := io.ReadAll(io.LimitReader(sigResp.Body, 128))
+	sigResp.Body.Close()
+	if err != nil {
+		return fmt.Errorf("read index.json.sig: %w", err)
+	}
+	if len(sigData) != ed25519.SignatureSize {
+		return fmt.Errorf("index.json.sig: bad size %d (need %d)", len(sigData), ed25519.SignatureSize)
+	}
+	if !ed25519.Verify(pub, idxData, sigData) {
+		return fmt.Errorf("index.json signature verification FAILED (fail-closed)")
+	}
+	return nil
+}
+
+// generateKeyPair writes a new ed25519 key pair for testing.
+// Usage: sandbox template keygen --out DIR
+func generateKeyPair(outDir string) error {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "signing.key"), priv, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "verifying.pub"), pub, 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("generated ed25519 key pair in %s (signing.key + verifying.pub)\n", outDir)
+	return nil
+}
 
 // ── push ────────────────────────────────────────────────────────────────── */
 
@@ -493,7 +580,7 @@ func indexSummary(idx *registryIndex) string {
 // checked against the index BEFORE extraction; extraction happens into a
 // temp directory next to the destination and is renamed in only on success —
 // every failure path removes its temporaries ("không để lại file").
-func templatePull(ref, outDir string, insecure bool) error {
+func templatePull(ref, outDir string, insecure bool, trustKey, pinSha string) error {
 	root, name, version, err := parsePullRef(ref)
 	if err != nil {
 		return err
@@ -510,6 +597,13 @@ func templatePull(ref, outDir string, insecure bool) error {
 		return err
 	}
 	c := pullHTTPClient()
+
+	// Track M3e: verify registry signature if --trust-key provided.
+	if trustKey != "" {
+		if err := verifyIndex(c, root, trustKey); err != nil {
+			return fmt.Errorf("--trust-key verify: %w", err)
+		}
+	}
 
 	idx, err := loadIndex(c, root)
 	if err != nil {
@@ -566,6 +660,11 @@ func templatePull(ref, outDir string, insecure bool) error {
 		cleanup()
 		return fmt.Errorf("sha256 mismatch for %s:%s: got %s… want %s… — nothing extracted", name, entry.Version, sum[:12], entry.SHA256[:12])
 	}
+	// Track M3e: verify pinned sha256 if --sha256 provided (out-of-band trust).
+	if pinSha != "" && !strings.EqualFold(sum, pinSha) {
+		cleanup()
+		return fmt.Errorf("sha256 pin mismatch: got %s… want %s… — nothing extracted", sum[:12], pinSha[:12])
+	}
 
 	// 3) extract into a temp directory; on success rename to --out, on any
 	//    failure (including a hostile tar the index vouches for — registry
@@ -613,7 +712,7 @@ func templatePull(ref, outDir string, insecure bool) error {
 func templateCmd(sub string, args []string) error {
 	switch sub {
 	case "push":
-		var name, version, rootfs, out string
+		var name, version, rootfs, out, signKey string
 		if len(args) < 1 || strings.HasPrefix(args[0], "--") {
 			return errUsage("template push <name> --version V --rootfs DIR --out REGDIR")
 		}
@@ -630,18 +729,26 @@ func templateCmd(sub string, args []string) error {
 				rootfs = args[1]
 			case "--out":
 				out = args[1]
+			case "--sign-key":
+				signKey = args[1]
 			default:
-				return errUsage("template push: unknown flag %q (supported: --version --rootfs --out)", args[0])
+				return errUsage("template push: unknown flag %q (supported: --version --rootfs --out --sign-key)", args[0])
 			}
 			args = args[2:]
 		}
 		if version == "" || rootfs == "" || out == "" {
 			return errUsage("template push needs --version, --rootfs and --out (no magic defaults)")
 		}
-		return templatePush(name, version, rootfs, out)
+		if err := templatePush(name, version, rootfs, out); err != nil {
+			return err
+		}
+		if signKey != "" {
+			return signIndex(out, signKey)
+		}
+		return nil
 
 	case "pull":
-		var ref, out string
+		var ref, out, trustKey, pinSha string
 		insecure := false
 		if len(args) < 1 || strings.HasPrefix(args[0], "--") {
 			return errUsage("template pull <root>/<name>[:<ver>] --out DIR [--insecure]")
@@ -656,16 +763,38 @@ func templateCmd(sub string, args []string) error {
 			case args[0] == "--insecure":
 				insecure = true
 				args = args[1:]
+			case args[0] == "--trust-key" && len(args) >= 2:
+				trustKey = args[1]
+				args = args[2:]
+			case args[0] == "--sha256" && len(args) >= 2:
+				pinSha = args[1]
+				args = args[2:]
 			default:
-				return errUsage("template pull: bad flag %q (supported: --out DIR --insecure)", args[0])
+				return errUsage("template pull: bad flag %q (supported: --out DIR --insecure --trust-key FILE --sha256 DIGEST)", args[0])
 			}
 		}
 		if out == "" {
 			return errUsage("template pull needs --out DIR (no magic defaults)")
 		}
-		return templatePull(ref, out, insecure)
+		return templatePull(ref, out, insecure, trustKey, pinSha)
+
+	case "keygen":
+		var out string
+		for len(args) > 0 {
+			switch {
+			case args[0] == "--out" && len(args) >= 2:
+				out = args[1]
+				args = args[2:]
+			default:
+				return errUsage("template keygen --out DIR")
+			}
+		}
+		if out == "" {
+			return errUsage("template keygen needs --out DIR")
+		}
+		return generateKeyPair(out)
 
 	default:
-		return errUsage("template %q — want push|pull", sub)
+		return errUsage("template %q — want push|pull|keygen", sub)
 	}
 }
