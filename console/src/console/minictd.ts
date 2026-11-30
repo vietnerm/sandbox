@@ -141,7 +141,10 @@ interface ContainerJSON {
   Config: { Image: string; Labels: Record<string, string> | null; User: string; Cmd: string[] | null };
   Mounts: { Type: string; Source: string; Destination: string; RW: boolean }[] | null;
   // GĐ3 mục 1 (issue #179): resource limits from spec.json (docker inspect parity).
-  HostConfig?: { NanoCpus?: number; Memory?: number; PidsLimit?: number };
+  HostConfig?: { NanoCpus?: number; Memory?: number; PidsLimit?: number; NetworkMode?: string };
+  // #221/D88: declared pasta forwards in docker inspect shape — HostIp is
+  // "127.0.0.1" (#220 fail-closed default) or "0.0.0.0" (public/ opt-in).
+  NetworkSettings?: { Ports?: Record<string, { HostIp: string; HostPort: string }[]> | null };
 }
 
 interface InstanceState {
@@ -193,6 +196,14 @@ async function loadOne(name: string): Promise<Snapshot> {
   if (running) stats = await json<MinictdStats>("GET", `/v1/sandboxes/${enc(name)}/stats`).catch(() => undefined);
   const labels = cj.Config.Labels ?? {};
   const ports = st?.ports ?? [];
+  // #221/D88: network mode + declared pasta binds for the detail page.
+  // HostIp "127.0.0.1" = #220 fail-closed default bind; "0.0.0.0" = public
+  // opt-in. Bindings come from spec.json (display-only), never probed.
+  const networkMode = cj.HostConfig?.NetworkMode === "egress" || cj.HostConfig?.NetworkMode === "none" ? cj.HostConfig?.NetworkMode : "default";
+  const pastaBindings: string[] = [];
+  for (const [key, list] of Object.entries(cj.NetworkSettings?.Ports ?? {})) {
+    for (const b of list ?? []) pastaBindings.push(`${b.HostIp}:${b.HostPort}->${key}`);
+  }
   const sbx: Sandbox = {
     id: name,
     status: running ? "running" : "stopped",
@@ -209,6 +220,8 @@ async function loadOne(name: string): Promise<Snapshot> {
     lifecycle: { idle_timeout_secs: 0, keep_alive: false },
     egress: [],
     egress_mode: "none",
+    network_mode: networkMode,
+    pasta_bindings: pastaBindings.length ? pastaBindings : undefined,
     ports,
     preview: ports.length ? { url: `http://127.0.0.1:${ports[0]}/`, port: ports[0], status: running ? "ready" : "stopped" } : undefined,
     visibility: "private",
@@ -267,6 +280,10 @@ interface CreateBody {
   env?: Record<string, string>;
   resources?: { cpus?: number; memory_mb?: number };
   network?: { ports?: { container: number; host?: number }[] };
+  // #221/D88: "Cho phép Internet" switch on the Create page (minictd) —
+  // true → spec.network="egress" (pasta, Internet + DNS, #220 defaults);
+  // false → spec.network="none" (loopback-only, explicit).
+  egress?: boolean;
   external?: { project_id?: string };
   from_snapshot?: string;
   pids_limit?: number;
@@ -290,6 +307,7 @@ export function toRunSpec(b: CreateBody) {
   if (b.pids_limit) spec.pids_limit = b.pids_limit;
   if (b.backend) spec.backend = b.backend; // GĐ4 1b.g
   if (ports.length) spec.pasta_ports = ports.map((p) => `${p.host ?? p.container}:${p.container}`);
+  spec.network = b.egress ? "egress" : "none"; // #221/D88: explicit switch, default off
   return spec;
 }
 

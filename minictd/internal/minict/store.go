@@ -152,6 +152,12 @@ var envKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // (review finding R1 at integration, 2026-11-18).
 var ErrInvalidName = errors.New("invalid instance name")
 
+// ErrInvalidSpec: Run/Start spec rejected host-side by fail-closed
+// validation (bad network mode value, network=none + pasta_ports conflict,
+// #221/D88). mapErr → 400 so a bad config is a clear client error, never a
+// 500 that looks like a daemon bug.
+var ErrInvalidSpec = errors.New("invalid run spec")
+
 func validName(name string) error {
 	if name == "" {
 		return fmt.Errorf("%w: spec.Name is required", ErrInvalidName)
@@ -627,9 +633,8 @@ func renderSpec(spec *contract.RunSpec, ports []int, cgAvail bool, ovl *overlayC
 	}
 
 	// --- documented gaps: recorded as notes, never enforced ---
-	if spec.Network != "" {
-		addNote("Network=%q ignored: minict netns is loopback-only (D17) — no external network either way", spec.Network)
-	}
+	// (#221/D88: spec.Network is NO LONGER an ignored note — "none"/"egress"
+	// are enforced behaviors via networkPlan; unknown values fail Run/Start.)
 	if spec.Userns != "" {
 		addNote("Userns=%q ignored: minict ALWAYS runs inside an unprivileged user namespace", spec.Userns)
 	}

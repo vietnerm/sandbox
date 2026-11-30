@@ -170,3 +170,39 @@ deterministic (dial refuse tức thì) → wake 200 + ports[port]==False → rem
 === SDDA REPORT — 2026-11-30 (Phiên 51b) ===
 Issue: #99 | PR: (draft sắp mở) | Mutant m3: CAUGHT e2e | DAY PASS — wake control xong
 ================================
+================================
+# Daily Log — 2026-11-30 (Phiên 51c)
+
+## Phiên 51c — SDDA — #221 Phần 1 network modes (PR draft) + Phần 2 design doc
+
+### Phần 1 — code (D88)
+- contract: RunSpec.Network document lại (none|egress|""); ContainerJSON thêm
+  HostConfig.NetworkMode + NetworkSettings.Ports (docker shape, HostIp 127.0.0.1 /
+  0.0.0.0 theo #220) + PortBinding.
+- pasta.go: networkPlan() — "" legacy / none (conflict 4xx với pasta_ports) /
+  egress (attach luôn, 0 port cần) / khác → ErrInvalidSpec 400 (mapErr +).
+- runtime.go Run+Start: resolve attach TRƯỚC churn; resolver bake gate theo attach
+  (egress cần DNS dù 0 port); spawn gate theo attach.
+- Inspect: populate NetworkMode + Ports từ spec.json (display-only).
+- stack.json: Service.Network + validateNetworkStack mirror + map 1:1.
+- Console: create-sandbox "Cho phép Internet" switch (default tắt → network=none)
+  + minictd.ts toRunSpec spec.network + detail page Row network + in (pasta).
+- MD74 (mọi nơi): unknown 4xx + none+ports conflict 4xx + none boots không pasta
+  (pasta-pid host-side) + template mang none. MD75 (env-gated tun): egress 0-port
+  Run 2xx = route-proof + pasta-pid + resolver bake + template mang egress.
+- Mutant-NET (accept-all): MD74 đỏ — bắt được. Suite PASS=69 SKIP=10 FAIL=0;
+  go test 5 pkgs PASS; perf-check PASS 2.42/1244/2.05.
+- Bài học phiên: (1) assert route trong sandbox KHÔNG deterministic — /proc EPERM
+  warn-only (5.10) + AF_NETLINK seccomp chặn ip route ⇒ host-side pasta-pid +
+  Run-2xx route-proof; (2) git checkout file đã xóa code chưa commit (networkPlan)
+  — phải re-apply; file Go sửa bằng python phải gofmt -w ngay.
+
+### Phần 2 — design doc (chờ owner duyệt, KHÔNG code)
+- journal/2026-11-30/decisions/network-policy.md: A nftables-in-userns-netns
+  (rủi ro kernel distro cần đo) vs B proxy HTTP(S) CONNECT allowlist (lọc domain +
+  log request-level) vs inbound source-IP allowlist (đo cú pháp pasta trước);
+  wire giám sát console tab Network. Khuyến nghị B trước nếu ưu tiên domain+log.
+
+=== SDDA REPORT — 2026-11-30 (Phiên 51c) ===
+Issue: #221 P1 code + P2 design | Mutant-NET: CAUGHT | Perf: PASS không đổi | CI: (chờ)
+================================

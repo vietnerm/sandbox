@@ -55,7 +55,7 @@ type Runtime interface {
 type RunSpec struct {
 	Name        string   `json:"name"`         // --name
 	Hostname    string   `json:"hostname"`     // --hostname
-	Network     string   `json:"network"`      // --network (OSS: shared sandboxd_net so Traefik can route)
+	Network     string   `json:"network"`      // #221/D88: "none" (loopback, explicit) | "egress" (pasta, no ports needed); "" = legacy (pasta iff pasta_ports); other values fail-closed
 	Userns      string   `json:"userns"`       // --userns (OSS: "host" for deterministic workspace ownership)
 	Runtime     string   `json:"runtime"`      // --runtime ("runsc"=gVisor); "" = daemon default (runc)
 	ReadOnly    bool     `json:"read_only"`    // --read-only
@@ -141,16 +141,30 @@ type ContainerJSON struct {
 	NetworkSettings struct {
 		IPAddress string                          `json:"IPAddress"`
 		Networks  map[string]*NetworkEndpointInfo `json:"Networks"`
+		// Ports (#221/D88): declared pasta forwards in docker inspect
+		// shape, keyed "<nsPort>/<proto>" — HostIp is "127.0.0.1" (the
+		// #220 fail-closed default bind) or "0.0.0.0" (public/ opt-in).
+		// Nil when the instance has no pasta_ports (loopback-only D17 or
+		// egress-only mode). Display-only: parsed from spec.json, not
+		// from a live pasta probe.
+		Ports map[string][]PortBinding `json:"Ports,omitempty"`
 	} `json:"NetworkSettings"`
 	// HostConfig carries the resource limits set on Run (docker inspect
 	// parity). Populated from spec.json so the console can display what
 	// was allocated (GĐ3 mục 1, issue #179). Added field — old callers
 	// that do not read HostConfig are unaffected.
 	HostConfig struct {
-		NanoCpus  int64 `json:"NanoCpus"`  // spec.CPUs * 1e9 (1 CPU = 1e9 nano)
-		Memory    int64 `json:"Memory"`    // spec.Memory in bytes
-		PidsLimit int64 `json:"PidsLimit"` // spec.PidsLimit
+		NanoCpus    int64  `json:"NanoCpus"`              // spec.CPUs * 1e9 (1 CPU = 1e9 nano)
+		Memory      int64  `json:"Memory"`                // spec.Memory in bytes
+		PidsLimit   int64  `json:"PidsLimit"`             // spec.PidsLimit
+		NetworkMode string `json:"NetworkMode,omitempty"` // #221/D88: "none"|"egress"; "" = legacy default (loopback, D17)
 	} `json:"HostConfig"`
+}
+
+// PortBinding is one host-side bind of a declared forward (docker shape).
+type PortBinding struct {
+	HostIp   string `json:"HostIp"`
+	HostPort string `json:"HostPort"`
 }
 
 // BridgeIP returns the sandbox bridge IP. For minictd it is always "".

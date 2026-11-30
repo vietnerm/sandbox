@@ -42,6 +42,10 @@ export interface Sandbox {
   memPct: number;
   stateNotes?: string[]; // GĐ3 mục 1: daemon notes (quota warnings, etc.)
   startedAt?: string; // #209 (D80): ISO created_at — uptime tick 1s tính lại từ đây
+  // #221/D88 (minictd): network mode + declared pasta binds (optional —
+  // OSS callers never set them; mirror of console/api.ts Sandbox).
+  network_mode?: "none" | "egress" | "default";
+  pasta_bindings?: string[];
 }
 
 export interface Perm {

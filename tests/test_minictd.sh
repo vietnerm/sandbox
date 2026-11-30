@@ -217,7 +217,7 @@ cleanup() {
     # probe block) — clean it too, plus any daemon left on it.
     pkill -TERM -f -- ".minictd-ovl-test" 2>/dev/null || true
     rm -rf "$HOME/.minictd-ovl-test" 2>/dev/null || true
-    for n in md-a md-b md-c md-auto md-t md-f md-oci md-oci-bad md-oci-h md-oci-r md-oci-a md-rl md-s6a md-s6b md-tpl-src md-tpl-dst md-snap-src md-snap-dst md-sec md-sec2 md-sec-dst md-pasta md-pasta-bad1 md-pasta-bad2 md-obs md-mtr md-leak md-del-src md-pty mdstack-web mdstack-db mdroll-a mddown-live md-stub md-wake-dark md-files md-uptime; do
+    for n in md-a md-b md-c md-auto md-t md-f md-oci md-oci-bad md-oci-h md-oci-r md-oci-a md-rl md-s6a md-s6b md-tpl-src md-tpl-dst md-snap-src md-snap-dst md-sec md-sec2 md-sec-dst md-pasta md-pasta-bad1 md-pasta-bad2 md-obs md-mtr md-leak md-del-src md-pty mdstack-web mdstack-db mdroll-a mddown-live md-stub md-wake-dark md-net-x md-net-none md-net-eg md-net-eg-t md-net-none2 md-net-eg2 md-files md-uptime; do
         curl -s -m 5 -X POST -H "Authorization: Bearer $TOKEN" \
             "$API/v1/sandboxes/$n/remove" >/dev/null 2>&1 || true
     done
@@ -2713,6 +2713,62 @@ md73() {
     echo "MD73 OK: firecracker v1.18.0 boots in minict jail — --version + GET / 200 + no-leak remove"
 }
 run_case MD73 "#231/D85 gd4-jail-rootless: firecracker in minict jail — version + GET / + no-leak" skip md73
+
+# ---------- #221/D88: network modes none|egress ----------
+# MD74 (chạy mọi nơi — validation host-side + D17 route, không cần pasta):
+#   unknown value fail-closed 4xx; none+ports conflict 4xx; none boots với
+#   netns KHÔNG default route (D17 — giờ là explicit spec.network="none");
+#   template mang theo none (save-template copy spec.json trọn vẹn).
+md74() {
+    api POST /v1/run '{"name":"md-net-x","image":"base","network":"bridged","cmd":["/bin/sh","-c","sleep 300"]}' >/dev/null && { echo "unknown network accepted (must be 400)"; return 1; }
+    [[ "$(code)" == 400 ]] || { echo "FAIL: code=$(code) for unknown network (want 400)"; return 1; }
+    api POST /v1/run '{"name":"md-net-x","image":"base","network":"none","pasta_ports":["18099:80"],"cmd":["/bin/sh","-c","sleep 300"]}' >/dev/null && { echo "none+pasta_ports accepted (must be 400 conflict)"; return 1; }
+    [[ "$(code)" == 400 ]] || { echo "FAIL: code=$(code) for none+ports (want 400)"; return 1; }
+    api POST /v1/run '{"name":"md-net-none","image":"base","network":"none","cmd":["/bin/sh","-c","sleep 300"]}' >/dev/null || { echo "FAIL: none-mode run"; return 1; }
+    sleep 0.5
+    # D17 loopback enforced host-side: NO pasta attach. pasta-pid is written
+    # ONLY by a successful spawnPasta attach (readiness loop verifies the ns
+    # default route HOST-side via /proc/<pid>/net/route — works everywhere,
+    # unlike /proc INSIDE the sandbox: dev 5.10 mounts /proc EPERM warn-only
+    # and seccomp blocks AF_NETLINK so `ip route` dies inside — both measured
+    # 2026-11-30 Phiên 51c).
+    [[ ! -e "$STATE/md-net-none/pasta-pid" ]] || { echo "none mode: pasta attached"; return 1; }
+    # save-template fail-closed requires STOPPED (ErrInstanceRunning -> 409)
+    api POST /v1/sandboxes/md-net-none/stop '{"timeout_sec":1}' >/dev/null || { echo "FAIL: stop md-net-none"; return 1; }
+    sleep 0.3
+    api POST /v1/sandboxes/md-net-none/save-template '{"template":"md-net-none-t"}' >/dev/null || { echo "FAIL: save-template md-net-none-t"; return 1; }
+    api POST /v1/run '{"name":"md-net-none2","image":"template:md-net-none-t","cmd":["/bin/sh","-c","sleep 300"]}' >/dev/null || { echo "FAIL: template run md-net-none2"; return 1; }
+    [[ ! -e "$STATE/md-net-none2/pasta-pid" ]] || { echo "template lost network=none"; return 1; }
+    api POST /v1/sandboxes/md-net-none/remove >/dev/null || { echo "FAIL: remove md-net-none"; return 1; }
+    api POST /v1/sandboxes/md-net-none2/remove >/dev/null || { echo "FAIL: remove md-net-none2"; return 1; }
+    true
+}
+run_case MD74 "#221/D88 network none: 4xx unknown + none+ports conflict + no pasta attach + template carries" pass md74
+
+# MD75 (env-gated như MD47-49: /dev/net/tun + pinned pasta binary):
+#   egress với KHÔNG port nào: Run 2xx tự nó là bằng chứng route — spawnPasta
+#   fail-closed (D34), readiness loop verify default route trong ns host-side
+#   trước khi Run trả về; pasta-pid file tồn tại = attach thành công. DNS:
+#   resolver bake trước spawn (D42) — /etc/resolv.conf là file thật (không
+#   phụ thuộc /proc; supplementary vì base rootfs có thể có sẵn).
+md75() {
+    [[ "$PASTA_OK" == 1 ]] || return 125
+    api POST /v1/run '{"name":"md-net-eg","image":"base","network":"egress","cmd":["/bin/sh","-c","sleep 300"]}' >/dev/null || { echo "FAIL: egress run (attach fail-closed — no route?)"; return 1; }
+    sleep 0.5
+    [[ -e "$STATE/md-net-eg/pasta-pid" ]] || { echo "egress mode: no pasta attach"; return 1; }
+    xv2 md-net-eg '{"cmd":["/bin/sh","-c","grep -c nameserver /etc/resolv.conf"],"timeout_s":10}' || { echo "FAIL: resolv.conf exec"; return 1; }
+    [[ "$(jget 'd["exit_code"]')" == "0" ]] || { echo "FAIL: resolv.conf rc"; return 1; }
+    [[ "$(jget 'd["stdout"]' | tr -d '[:space:]')" != "0" ]] || { echo "egress mode: resolver not baked"; return 1; }
+    api POST /v1/sandboxes/md-net-eg/stop '{"timeout_sec":1}' >/dev/null || { echo "FAIL: stop md-net-eg"; return 1; }
+    sleep 0.3
+    api POST /v1/sandboxes/md-net-eg/save-template '{"template":"md-net-eg-t"}' >/dev/null || { echo "FAIL: save-template md-net-eg-t"; return 1; }
+    api POST /v1/run '{"name":"md-net-eg2","image":"template:md-net-eg-t","cmd":["/bin/sh","-c","sleep 300"]}' >/dev/null || { echo "FAIL: template run md-net-eg2"; return 1; }
+    [[ -e "$STATE/md-net-eg2/pasta-pid" ]] || { echo "template lost network=egress"; return 1; }
+    api POST /v1/sandboxes/md-net-eg/remove >/dev/null || { echo "FAIL: remove md-net-eg"; return 1; }
+    api POST /v1/sandboxes/md-net-eg2/remove >/dev/null || { echo "FAIL: remove md-net-eg2"; return 1; }
+    true
+}
+run_case MD75 "#221/D88 network egress (env-gated): default route + DNS baked + template carries" skip md75
 
 
 

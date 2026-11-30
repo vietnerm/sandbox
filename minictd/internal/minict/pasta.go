@@ -238,6 +238,37 @@ func pastaArgs(shimPID int, fwds []pastaFwd, gw string) []string {
 	return args
 }
 
+// networkPlan resolves RunSpec.Network (#221/D88) into a pasta attach
+// decision. Values:
+//   - "egress": attach pasta ALWAYS — Internet + DNS with the #220
+//     fail-closed forward defaults (no ports needed: pastaArgs with zero
+//     fwds renders -t none -u none -T none -U none --no-map-gw). pasta_ports
+//     may still declare inbound on top.
+//   - "none": loopback-only netns (D17), explicit. pasta_ports declared on
+//     top is a config CONFLICT (pasta cannot do inbound-only egress-less),
+//     rejected fail-closed — not silently ignored.
+//   - "": legacy pre-#221 behavior — pasta iff pasta_ports declared, so
+//     existing specs/templates keep working unchanged.
+//
+// Anything else is rejected fail-closed: docker-parity strings ("host",
+// "bridge") were never honored by minictd (they only produced an ignore
+// note) and silently accepting them invites a config that means nothing.
+func networkPlan(network string, fwds []pastaFwd) (bool, error) {
+	switch network {
+	case "":
+		return len(fwds) > 0, nil
+	case "none":
+		if len(fwds) > 0 {
+			return false, fmt.Errorf("%w: network=none conflicts with %d declared pasta_ports (pasta cannot do inbound-only) — declare network=egress to keep them", ErrInvalidSpec, len(fwds))
+		}
+		return false, nil
+	case "egress":
+		return true, nil
+	default:
+		return false, fmt.Errorf("%w: network %q must be \"none\" or \"egress\" (empty = legacy: pasta iff pasta_ports)", ErrInvalidSpec, network)
+	}
+}
+
 // hostDefaultGW parses the host's default-route gateway out of
 // /proc/net/route (stdlib-only — no `ip` dependency). Rows are hex
 // little-endian; Destination 00000000 = default route. Empty result = no
