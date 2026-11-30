@@ -20,8 +20,11 @@ port) — người dùng phải khai port giả để có egress. Cần bật/t�
   (Start re-validate — spec có thể ghi bởi daemon cũ). Resolver bake (D42) chuyển
   gate `len(fwds)>0` → `attach` (egress cần DNS dù 0 port). `attach` nếu pasta chết
   vẫn fail-closed R4 (D34, không đổi).
-- spec.json mang field sẵn ⇒ save-template/stack.json tự mang theo (stack: +1 field
-  + validateNetworkStack mirror client-side).
+- spec.json mang field sẵn; NHƯNG carry-over sang `template:<n>` phải LÀM TƯỜNG
+  MINH theo pattern D59 (seccomp posture): template-runtime kế thừa Network từ
+  tspec khi request không khai (request wins) — đo được trên CI: không có carry-over
+  ⇒ template saved với egress boot loopback-only (MD75 đỏ "template lost
+  network=egress" trên runner). Stack: +1 field + validateNetworkStack mirror.
 - Inspect: `HostConfig.NetworkMode` + `NetworkSettings.Ports` (docker shape,
   HostIp 127.0.0.1/0.0.0.0 theo #220) — display-only từ spec.json.
 

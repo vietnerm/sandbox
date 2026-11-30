@@ -206,3 +206,9 @@ Issue: #99 | PR: (draft sắp mở) | Mutant m3: CAUGHT e2e | DAY PASS — wake 
 === SDDA REPORT — 2026-11-30 (Phiên 51c) ===
 Issue: #221 P1 code + P2 design | Mutant-NET: CAUGHT | Perf: PASS không đổi | CI: (chờ)
 ================================
+
+### CI catch (Phiên 51c-2): MD75 đỏ trên runner — template carry-over Network
+- Runner có tun ⇒ MD75 chạy thật: md-net-eg attach OK, NHƯNG template:md-net-eg-t
+  boot loopback — template runtime chỉ kế thừa SeccompProfile (D59). Fix: kế thừa
+  Network từ tspec khi request không khai (request wins, D59 parity) — posture
+  class giống seccomp. Dev suite xanh lại PASS=69.

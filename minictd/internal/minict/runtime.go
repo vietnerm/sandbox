@@ -149,6 +149,15 @@ func (s *Store) Run(ctx context.Context, spec contract.RunSpec) (string, error) 
 			var tspec contract.RunSpec
 			if err := s.readJSON(filepath.Join(s.templatesDir(), arg, fSpec), &tspec); err == nil {
 				spec.SeccompProfile = tspec.SeccompProfile
+				// #221/D88: the network mode is a saved POSTURE, same class
+				// as the seccomp allowlist — a template saved with none/egress
+				// keeps it unless the request declares a network explicitly
+				// (request wins, D59 parity). Measured on CI: without this
+				// carry-over a template saved with egress booted loopback-only
+				// (MD75 red "template lost network=egress").
+				if spec.Network == "" {
+					spec.Network = tspec.Network
+				}
 			}
 		}
 	}

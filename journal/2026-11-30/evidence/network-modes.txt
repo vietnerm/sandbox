@@ -18,3 +18,9 @@ MD74  #221/D88 network none: 4xx unknown + none+ports conflict + no pasta attach
 
 ## 5) Perf: cold path không đổi
 perf-check PASS 2.42 ms / 1244 kB / 2.05 MB (08:30:55)
+
+## 6) CI runner (ubuntu-24.04, kernel 6.x, tun có) — build-test run 46382743940:
+   MD74 PASS; MD75 FAIL "template lost network=egress" — template:md-net-eg-t
+   boot loopback-only vì carry-over Network từ tspec chưa làm (chỉ SeccompProfile
+   D59 được kế thừa). Fix: kế thừa Network theo pattern D59 (request wins).
+   Dev suite xanh lại PASS=69 SKIP=10 FAIL=0 sau fix.
