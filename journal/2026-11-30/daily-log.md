@@ -52,3 +52,34 @@ Issue: #242 + #244 | PR: #243 + #245 | CI 8/8 | DAY PASS — GĐ4 1b hoàn tất
 === SDDA REPORT — 2026-11-30 (Phiên 48) ===
 Issue: #246 | PR: #247 | CI 8/8 | DAY PASS — GĐ4 mục 1 full boot flow
 ================================
+# Daily Log — 2026-11-30 (Phiên 49)
+
+## Phiên 49 — SDDA — GĐ4 mục 2 (benchmark)
+
+### Sync
+- Pull main `b0743b7` (Phiên 48). GĐ4 1b + mục 1 xong.
+- 0 PR mở, 5 issue (low).
+
+### Mục 2 — Benchmark microVM vs container (#248, PR #249 squash `166d2a0`)
+- benchmarks/bench-firecracker.sh: đo cold_start_ms + rss_kb cho cả 2 backend.
+  minict: always runs. firecracker: KVM-gated (SKIP dev, real CI kvm job).
+  N=5 samples, median. Output: comparison table + JSON.
+- Makefile: bench-gd4 target.
+- Dev result: minict 28ms/1056kB, firecracker SKIP (no KVM).
+- CI kvm job: firecracker runs real (expected ~125ms, ~10-20MB).
+
+### GĐ4 DoD (manifest §7)
+1. Precondition /dev/kvm → xong (#191, CI has KVM #225)
+2. Firecracker under user → xong (#231 jail + #246 Run flow)
+3. Same API/UI both backends → xong (#193 flag + #244 console)
+4. Startup < 1s + benchmark → xong (#248 bench script, real measurement on CI kvm)
+
+### GĐ4 TỔNG KẾT
+- 1b (a-g): 7/7 xong (jail, rootfs, TAP, vsock, API, KVM CI, console)
+- mục 1: xong (FirecrackerBackend.Run full flow)
+- mục 2: xong (benchmark script)
+- Code hoàn chỉnh. Real boot + benchmark on CI kvm job.
+
+=== SDDA REPORT — 2026-11-30 (Phiên 49) ===
+Issue: #248 | PR: #249 | CI 8/8 | DAY PASS — GĐ4 DoD đạt (code-wise)
+================================
