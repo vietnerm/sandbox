@@ -3,7 +3,7 @@
 Nghiên cứu + hiện thực hóa sandbox nhẹ rootless cho full web service stack —
 không Docker, không root, chỉ cơ chế kernel Linux có sẵn.
 
-## Kết quả hiện tại (2026-11-17)
+## Kết quả hiện tại (2026-11-30)
 
 **minict v0.2** — mini-container rootless (C, 0 dependency ngoài libc):
 
@@ -50,21 +50,24 @@ Nhãn theo Track M M1 (manifest §9, D74): `sẵn sàng` = e2e xanh trên CI; `t
 | Web console (Next.js xuất tĩnh) | sẵn sàng | MD55-60+XSS PASS CI |
 | Files view qua execv2 (#208) | thử nghiệm | MD67 PASS; 10 unit parser; giới hạn 1 MB; reset 501 |
 | API xoá template/backup + Inspect HostConfig | sẵn sàng | MD61 PASS CI |
-| Firecracker microVM (GĐ4) | kế hoạch | scaffolding only, cần /dev/kvm |
-| `stack.json` multi-instance (Track M M2) | thử nghiệm | client-side `stack up|down|ps`, ready http/tcp/exec, pasta_ports (#203) |
-| Registry template tĩnh (Track M M3) | thử nghiệm | client-side `template push|pull`: index.json + blob sha256-verified trước khi giải nén, HTTPS-only (HTTP loopback + `--insecure`), extractor dùng chung `secureUnpack` (#215) |
-| Cluster nhiều VPS (Track M M4) | kế hoạch | chờ owner duyệt |
+| Firecracker microVM (GĐ4) | thử nghiệm | `--backend firecracker` + jail minict (#231) + API client (#242) + boot flow (#246) + benchmark (#248); cần /dev/kvm (CI kvm job) |
+| `stack.json` multi-instance (Track M M2) | sẵn sàng | client-side `stack up|down|ps`, ready http/tcp/exec, 6 unit tests PASS (#199) |
+| Registry template tĩnh (Track M M3) | sẵn sàng | `template push|pull`: index.json + blob sha256 + ed25519 signing (#215+#258); daemon `--registry-dir` + push/pull API (#252); console browse/pull/build wizard (#250+#255) |
+| Cluster nhiều VPS (Track M M4) | kế hoạch | chờ owner duyệt thiết kế |
 
-## Control plane `minictd` (GĐ2)
+## Control plane `minictd` (GĐ2 xong, GĐ3 xong, GĐ4 đang làm)
 
 Daemon rootless (Go stdlib) quản lý nhiều instance qua HTTP API + token:
 run/start/stop/remove/inspect/logs/stats và **exec vào instance đang chạy bằng
 setns** (`minict-exec`, seccomp cài lại). Cấu hình instance qua `MINICT_SPEC`
 (hostname, env, bind[:ro], tmpfs, shm, ulimit, nhiều webport), CLI `sandbox`,
-systemd `--user` unit, quota cgroups v2, template. GĐ1 xong 2026-11-20; GĐ2 là giai
-đoạn hiện tại từ 2026-11-23. Xem `minictd/README.md`; test: `make test-minictd`.
+systemd `--user` unit, quota cgroups v2, template, overlayfs, Landlock,
+observability `/metrics` + log JSON, PTY terminal, `--registry-dir`.
+GĐ1 xong 2026-11-20; GĐ2 DoD đạt 2026-11-27 (Phiên 34); GĐ3 DoD đạt 2026-11-26
+(Phiên 37); GĐ4 đang làm (Firecracker backend). Xem `minictd/README.md`;
+test: `make test-minictd`.
 
-## Web console (GĐ3 — giai đoạn hiện tại từ 2026-11-26)
+## Web console (GĐ3 xong, GĐ4 đang làm)
 
 UI web single-user dựng từ template Next.js, **xuất tĩnh** (`make console` →
 `console/out`) và do chính `minictd --ui-dir console/out` phục vụ trên
@@ -110,7 +113,7 @@ sandbox/minict.c        core (C, 1 file, 0 dependency ngoài libc)
 sandbox/mkrootfs.sh     rootfs builder (apt-get download + dpkg-deb -x, rootless)
 sandbox/minict.sh       lifecycle CLI (web = netns + unix-socket bridge)
 tools/webproxy.py       host-side TCP->unix relay cho web bridge (D16)
-minictd/                control-plane daemon (Go) + cmd/minict-exec (setns exec, C) — GĐ2 seed
+minictd/                control-plane daemon (Go) + cmd/minict-exec (setns exec, C) + internal/firecracker (GĐ4)
 tests/test_minictd.sh   e2e control-plane (20 cases: auth, exec setns, env, bind symlink, seccomp parity)
 tests/test_isolation.sh escape/isolation tests (20 cases)
 tests/test_seccomp.sh   seccomp blocklist tests (20 cases, có control A/B)
@@ -134,6 +137,7 @@ docs/branch-ledger.md   sổ gộp/xoá nhánh (append-only)
 
 ## Known Limitations
 
+GĐ1 (2026-11-20), GĐ2 (2026-11-27), GĐ3 (2026-11-26) đã đạt DoD. GĐ4 đang làm (Firecracker backend).
 
 Mỗi dòng là một câu và một link tới bằng chứng; chi tiết nằm ở link, không chép lại
 ở đây. `tools/check-docs.sh` (CI) chặn dòng không có link và các câu đã lỗi thời.
