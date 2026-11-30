@@ -141,3 +141,32 @@ Issue: #250 | PR: #251 | CI 8/8 | DAY PASS — registry UI hoàn tất
 === SDDA REPORT — 2026-11-30 (Phiên 51) ===
 Issue: #234 | PR: (draft sắp mở) | CI: (chờ run) | DAY PARTIAL — chores + GĐ4 verify
 ================================
+================================
+# Daily Log — 2026-11-30 (Phiên 51b)
+
+## Phiên 51b — SDDA — #99 MD25b wake negative control (PR draft)
+
+### Vấn đề
+Mutant m3 (Wake luôn true) chỉ bị unit TestWakePortStates bắt; MD25 assert trên
+port webproxy giữ ⇒ không thể đỏ e2e. Issue #99 (SIA PR #98, low) đề xuất case
+e2e port tối, điều kiện: deterministic.
+
+### Giải pháp (D87)
+MD25b tự chứa: run md-wake-dark (webport WEB_PORT_T sau khi MD25 remove md-t —
+S6 gate ngầm xác nhận freed) → wake True (guard mutant đối xứng) → pkill
+"webproxy.py .*--port <P>$" (arg CUỐI của webproxy — anchor an toàn) → port tối
+deterministic (dial refuse tức thì) → wake 200 + ports[port]==False → remove+404.
+
+### Kiểm chứng
+- Code thật: PASS=68 SKIP=9 FAIL=0 ×2 đường (make + standalone).
+- Mutant m3: MD25b FAIL (bắt được), MD25 PASS (khớp claim issue) — evidence §2.
+- make test-minictd trên mutant: unit TestWakePortStates chặn trước suite (đúng
+  vai trò chốt chính); e2e là negative control như issue yêu cầu.
+
+### Sửa kèm
+- Cleanup list thêm md-wake-dark (bài học #234: instance chết giữa case không có
+  daemon để remove).
+
+=== SDDA REPORT — 2026-11-30 (Phiên 51b) ===
+Issue: #99 | PR: (draft sắp mở) | Mutant m3: CAUGHT e2e | DAY PASS — wake control xong
+================================

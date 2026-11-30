@@ -59,3 +59,16 @@
   thuộc daemon đó vô hiệu — phải kill argv-side.
 - Áp dụng: stub state-dir `$WORK/s6-state` là per-run unique ⇒ pkill theo đó;
   assert cuối trap bằng pgrep + exit 1 để assert không vacuous.
+
+## Nguồn 7 — Wake negative control: tại sao phải kill webproxy (#99, Phiên 51)
+- URL: in-repo — minictd/internal/minict/routes.go (Wake = dialTimeout TCP 1s),
+  store.go spawnProxies (argv --root/--sock/--port), tests Go TestWakePortStates;
+  SIA PR #98 finding #2.
+- Tóm tắt: readiness kiểu TCP-dial (k8s tcpSocket probe pattern) chỉ thấy listener
+  host-side, không phân biệt "payload serve" vs "webproxy giữ port" ⇒ với instance
+  running, host port LUÔN ready — không có trạng thái tối tự nhiên cho e2e. Cách
+  deterministic duy nhất: kill listener (webproxy) theo argv pattern, khi đó dial
+  refuse tức thì (không phụ thuộc timeout/race). Chọn kill argv-side thay vì
+  "đợi chưa ready" (flaky class) hay listener giả (nc -l sẽ cho True — sai hướng).
+- Áp dụng: MD25b 2 pha (True guard + False control) với `.get` default khác nhau
+  ở mỗi pha để chống map-thiếu-key; pkill trailing anchor tận dụng --port là arg cuối.
