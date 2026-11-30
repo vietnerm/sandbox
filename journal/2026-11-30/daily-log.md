@@ -1,0 +1,28 @@
+# Daily Log — 2026-11-30
+
+## Phiên 47 — SDDA — GĐ4 1b.e + 1b.g (2 PR merged)
+
+### Sync
+- Pull main `efe230d` (Phiên 46). Date 2026-11-30.
+- Issue #241: no research note → viết journal/2026-11-30/research.md.
+- 0 PR mở, 5 issue. GĐ4 1b a-d xong (Phiên 45-46).
+
+### 1b.e — API client vsock + InstanceInfo + boot sequence (#242, PR #243 squash `169e042`)
+- api.go: Vsock (PUT /vsocks/{id}) + InstanceInfo (GET /).
+- api_test.go: TestAPIVsock, TestAPIInstanceInfo, TestAPIFullBootSequence (correct PUT order).
+- 6 tests PASS (mock unix socket). Research: journal/2026-11-30/research.md.
+
+### 1b.g — Console backend selector + microVM badge (#244, PR #245 squash `044cb42`)
+- create-sandbox.tsx: Segmented (Container | microVM) + "requires /dev/kvm".
+- minictd.ts: CreateBody.backend → spec.backend. tsc + next build clean.
+
+### GĐ4 1b — 7/7 MỤC XONG
+a(jail#231) b(rootfs#235) c(tap#237) d(vsock#239) e(api#242) f(kvm#225) g(console#244)
+
+### Kế tiếp
+- GĐ4 mục 1 (code thật): FirecrackerBackend.Run/Start/Stop với KVM.
+- GĐ4 mục 2 (benchmark): microVM vs container.
+
+=== SDDA REPORT — 2026-11-30 (Phiên 47) ===
+Issue: #242 + #244 | PR: #243 + #245 | CI 8/8 | DAY PASS — GĐ4 1b hoàn tất
+================================
