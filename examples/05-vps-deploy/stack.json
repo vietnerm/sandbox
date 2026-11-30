@@ -1,0 +1,22 @@
+{
+  "name": "vps-demo",
+  "services": {
+    "web": {
+      "image": "base",
+      "cmd": ["/bin/sh", "-c", "mkdir -p /www && echo '<h1>Hello from VPS</h1>' > /www/index.html && httpd -f -p 8080 -h /www & sleep 3600"],
+      "cpus": "0.5",
+      "memory": "128m",
+      "labels": ["minict.webport=8080"]
+    },
+    "worker": {
+      "image": "base",
+      "cmd": ["/bin/sh", "-c", "sleep 3600"],
+      "depends_on": ["web"],
+      "ready": {
+        "type": "tcp",
+        "port": 8080,
+        "timeout_s": 15
+      }
+    }
+  }
+}

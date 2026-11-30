@@ -1,0 +1,65 @@
+# GitHub Action: deploy stack.json to VPS via SSH tunnel (Track M5, issue #260)
+#
+# Secrets cần set trong repo:
+#   VPS_HOST       — IP/hostname của VPS
+#   VPS_USER       — SSH user (vd. deploy)
+#   VPS_SSH_KEY    — private key (raw content)
+#   MINICTD_TOKEN  — daemon token
+#
+# Trigger: push to main (hoặc workflow_dispatch)
+
+name: Deploy stack to VPS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'stack.json'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Build sandbox CLI
+        run: |
+          cd minictd && go build -o bin/sandbox ./cmd/sandbox
+
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/vps_key
+          chmod 600 ~/.ssh/vps_key
+          ssh-keyscan -H ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Create SSH tunnel (local 7601 → VPS 7601)
+        run: |
+          ssh -f -N -L 127.0.0.1:7601:127.0.0.1:7601 \
+            -i ~/.ssh/vps_key \
+            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          sleep 2
+
+      - name: Deploy stack
+        env:
+          MINICTD_TOKEN: ${{ secrets.MINICTD_TOKEN }}
+        run: |
+          export MINICTD_TOKEN
+          minictd/bin/sandbox --addr 127.0.0.1:7601 stack up --file stack.json
+
+      - name: Verify
+        env:
+          MINICTD_TOKEN: ${{ secrets.MINICTD_TOKEN }}
+        run: |
+          export MINICTD_TOKEN
+          minictd/bin/sandbox --addr 127.0.0.1:7601 stack ps --file stack.json
+
+      - name: Cleanup SSH tunnel
+        if: always()
+        run: |
+          pkill -f "ssh -f -N -L 127.0.0.1:7601" || true

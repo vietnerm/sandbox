@@ -1,0 +1,116 @@
+---
+# Ansible playbook: cài minictd trên VPS (Track M5, issue #260)
+# Chạy: ansible-playbook playbook.yml -i inventory.yml --ask-become-pass
+#
+# Yêu cầu: VPS có Ubuntu 22.04+, user thường với sudo, SSH key.
+# Kết quả: minictd chạy dưới systemd --user + lingering, bind 127.0.0.1:7601 + token.
+
+- name: Install minictd on VPS
+  hosts: vps
+  become: true
+  vars:
+    minict_user: "{{ ansible_user }}"
+    minict_repo: "https://github.com/vietnerm/sandbox.git"
+    minict_dir: "{{ ansible_user_dir }}/sandbox"
+    minict_token: "{{ lookup('env', 'MINICTD_TOKEN') | default('change-me-' ~ 999999 | random, true) }}"
+
+  tasks:
+    - name: Install build dependencies
+      apt:
+        name:
+          - build-essential
+          - golang-go
+          - busybox-static
+          - git
+          - python3
+        state: present
+        update_cache: true
+
+    - name: Enable lingering for user (systemd --user runs without login)
+      command: "loginctl enable-linger {{ minict_user }}"
+      changed_when: false
+
+    - name: Clone repo
+      git:
+        repo: "{{ minict_repo }}"
+        dest: "{{ minict_dir }}"
+        depth: 1
+      become_user: "{{ minict_user }}"
+
+    - name: Build minict (C runtime)
+      command: make -C "{{ minict_dir }}/sandbox"
+      become_user: "{{ minict_user }}"
+      args:
+        creates: "{{ minict_dir }}/sandbox/minict"
+
+    - name: Build rootfs (busybox)
+      command: "bash {{ minict_dir }}/sandbox/mkrootfs.sh {{ minict_dir }}/rootfs"
+      become_user: "{{ minict_user }}"
+      args:
+        creates: "{{ minict_dir }}/rootfs/bin/busybox"
+
+    - name: Build minictd (Go daemon)
+      command: make -C "{{ minict_dir }}" minictd
+      become_user: "{{ minict_user }}"
+      args:
+        creates: "{{ minict_dir }}/minictd/bin/minictd"
+
+    - name: Create token file
+      copy:
+        dest: "{{ ansible_user_dir }}/.config/minictd/token"
+        content: "{{ minict_token }}\n"
+        mode: "0600"
+      become_user: "{{ minict_user }}"
+
+    - name: Create state dir
+      file:
+        path: "{{ ansible_user_dir }}/.local/state/minictd"
+        state: directory
+        mode: "0755"
+      become_user: "{{ minict_user }}"
+
+    - name: Install systemd --user unit
+      copy:
+        dest: "{{ ansible_user_dir }}/.config/systemd/user/minictd.service"
+        content: |
+          [Unit]
+          Description=minictd rootless sandbox daemon
+          After=network.target
+
+          [Service]
+          ExecStart={{ minict_dir }}/minictd/bin/minictd
+            --listen 127.0.0.1:7601
+            --token-file {{ ansible_user_dir }}/.config/minictd/token
+            --state-dir {{ ansible_user_dir }}/.local/state/minictd
+            --minict-bin {{ minict_dir }}/sandbox/minict
+            --minict-exec-bin {{ minict_dir }}/minictd/bin/minict-exec
+            --base-rootfs {{ minict_dir }}/rootfs
+            --webproxy {{ minict_dir }}/tools/webproxy.py
+          Restart=on-failure
+          RestartSec=5
+
+          [Install]
+          WantedBy=default.target
+        mode: "0644"
+      become_user: "{{ minict_user }}"
+
+    - name: Enable + start minictd
+      systemd:
+        name: minictd
+        scope: user
+        enabled: true
+        state: started
+        daemon_reload: true
+      become_user: "{{ minict_user }}"
+
+    - name: Verify minictd is running
+      uri:
+        url: "http://127.0.0.1:7601/v1/version"
+        headers:
+          Authorization: "Bearer {{ minict_token }}"
+        return_content: true
+      register: version
+      become_user: "{{ minict_user }}"
+
+    - debug:
+        msg: "minictd running: {{ version.json.version }}"
