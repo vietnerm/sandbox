@@ -1,0 +1,9 @@
+# Ansible inventory — ví dụ 1 VPS (Track M5)
+# Thay IP/user/key bằng VPS thật của bạn.
+
+all:
+  hosts:
+    vps:
+      ansible_host: 203.0.113.10
+      ansible_user: deploy
+      ansible_ssh_private_key_file: ~/.ssh/vps_key
