@@ -1,8 +1,9 @@
-# minictd console (GĐ3)
+# minictd console (GĐ3 xong, GĐ4 đang làm)
 
-> **Trạng thái (Track M M1, 2026-11-26):** `sẵn sàng` — CSP/traversal/auth e2e
+> **Trạng thái (2026-11-30):** `sẵn sàng` — CSP/traversal/auth e2e
 > xanh CI (MD55-60+XSS). Terminal PTY `thử nghiệm` (MD62 env-gated). Biểu đồ
-> IO/Network `sẵn sàng` (#185).
+> IO/Network `sẵn sàng` (#185). Registry UI `sẵn sàng` (#250+#252+#255).
+> Backend selector `thử nghiệm` (#244, cần KVM cho firecracker).
 
 Web UI cho `minictd`, dựng từ template Next.js owner giao ngày 2026-11-26
 (owner chốt phương án "xuất tĩnh, minictd phục vụ").

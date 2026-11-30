@@ -1,7 +1,7 @@
-# minictd — control-plane daemon cho minict (GĐ2 seed)
+# minictd — control-plane daemon cho minict (GĐ2+GĐ3 xong, GĐ4 đang làm)
 
-> **Trạng thái (Track M M1, 2026-11-26):** `sẵn sàng` — GĐ2 DoD đạt (Phiên 34),
-> GĐ3 DoD đạt (Phiên 37). MD0-MD61 PASS CI. Các tính năng env-gated (overlay,
+> **Trạng thái (2026-11-30):** `sẵn sàng` — GĐ1/GĐ2/GĐ3 DoD đạt, GĐ4 đang làm.
+> MD0-MD63 PASS CI. Các tính năng env-gated (overlay,
 > pasta, cgroups, PTY) ghi rõ trong bảng README chính.
 
 Daemon rootless (Go, chỉ stdlib) quản lý nhiều instance minict qua HTTP API, theo
