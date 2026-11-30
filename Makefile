@@ -1,7 +1,7 @@
 # Root Makefile — entry points required by PROMPT.MD / CI.
 # The binary build itself lives in sandbox/Makefile.
 
-.PHONY: all build minictd console rootfs rootfs-alpine rootfs-debian test test-escape test-escape-alpine test-seccomp test-netns test-alpine test-debian test-web test-stack test-minictd test-pasta unicode-check test-unicode test-cve-gate test-cve-kernel check-docs test-check-docs perf-check cve-check bench clean help
+.PHONY: all build minictd console rootfs rootfs-alpine rootfs-debian test test-escape test-escape-alpine test-seccomp test-netns test-alpine test-debian test-web test-stack test-minictd test-pasta unicode-check test-unicode test-cve-gate test-cve-kernel check-docs test-check-docs perf-check cve-check bench bench-gd4 clean help
 
 all: build
 
@@ -121,6 +121,10 @@ test-cve-gate:
 
 bench: build rootfs
 	bash benchmarks/bench.sh
+
+# GĐ4 mục 2: microVM vs container benchmark (firecracker part KVM-gated)
+bench-gd4: build rootfs minictd
+	bash benchmarks/bench-firecracker.sh
 
 clean:
 	$(MAKE) -C sandbox clean
