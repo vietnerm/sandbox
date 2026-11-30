@@ -27,31 +27,32 @@ import (
 
 func main() {
 	var (
-		listen     = flag.String("listen", "127.0.0.1:7601", "listen address (host:port); empty disables TCP (unix-socket-only posture, S4)")
-		unixSocket = flag.String("unix-socket", "", "unix socket path (S4, issue #116; socket 0600 + dir 0700 fail-closed, symlink/non-socket refused; empty = off; token auth stays REQUIRED on every transport)")
-		token      = flag.String("token", "", "bearer token (DISCOURAGED: visible in /proc/<pid>/cmdline; prefer $MINICTD_TOKEN or --token-file)")
-		tokenFile  = flag.String("token-file", "", "file holding the bearer token (first line)")
-		noAuth     = flag.Bool("insecure-no-auth", false, "allow running without a token (dev only: any local user could drive sandboxes as this uid)")
-		stateDir   = flag.String("state-dir", "", "instances root (default ~/.local/state/minictd)")
-		minictBin  = flag.String("minict-bin", "minict", "path to the patched minict runtime binary")
-		execBin    = flag.String("minict-exec-bin", "", "path to minict-exec (default: ./minict-exec beside this binary, then PATH)")
-		pastaBin   = flag.String("pasta-bin", "", "path to the pasta binary (passt project; pinned build via tools/fetch-pasta.sh; default: ./pasta beside this binary, then PATH). Only needed when an instance declares pasta_ports — then missing binary = fail-closed (D34)")
-		webproxy   = flag.String("webproxy", "", "path to tools/webproxy.py (host side of the unix-socket bridge)")
-		python     = flag.String("python", "python3", "interpreter for webproxy.py")
-		baseRootfs = flag.String("base-rootfs", "", "base rootfs dir backing Image \"base\" (sandbox/rootfs from mkrootfs.sh)")
-		subnet     = flag.String("sandbox-subnet", "10.200.0.0/24", "defensive stub subnet reported by NetworkSubnets")
-		gateway    = flag.String("sandbox-gateway", "10.200.0.1", "defensive stub gateway reported by NetworkSubnets")
-		autostart  = flag.Bool("autostart", false, "on boot, Start() every instance that was running when the daemon went away (wake-recreate from spec.json; issue #91, D47)")
-		reconcile  = flag.Int("reconcile-interval", 0, "proactive A3 reconcile loop interval in seconds (0 = off): heal state.json for instances whose payload died outside a query (issue #91, D47)")
-		cgRoot     = flag.String("cgroup-root", os.Getenv("MINICTD_CGROUP_ROOT"), "cgroups v2 enforcement base (CG1/S2, issue #4; default $MINICTD_CGROUP_ROOT then the daemon's own delegated cgroup; enforcement degrades to notes + rlimit when no writable v2 subtree exists)")
-		traefikDir = flag.String("traefik-dir", "", "directory for generated Traefik file-provider routes (G3, issue #97; one sandbox-<name>.yml per running instance; empty = feature off)")
-		tfDomain   = flag.String("traefik-domain", "localhost", "domain suffix for generated Traefik Host() rules (s-<name>.<domain>, G3)")
-		uiDir      = flag.String("ui-dir", "", "serve the GĐ3 static web console from this directory (console/out after `make console`) on the same listener; static files need no token, every API path still does; empty = UI off")
-		showVer    = flag.Bool("version", false, "print version and exit")
-		backend    = flag.String("backend", "minict", "runtime backend: minict (container, default) or firecracker (microVM, GĐ4 — requires /dev/kvm)")
-		logFormat  = flag.String("log-format", "json", "log format: text or json (default json, GĐ2 mục 7, issue #168). JSON emits one structured line per lifecycle event with time/level/msg/instance/op/result/duration_ms/request_id")
-		wsOrigin   = flag.String("ws-origin", "", "#218/D84: extra Origin host[:port] accepted by the WebSocket PTY endpoint (comma-separated; for proxied deployments where the listener Host is 127.0.0.1:port but the browser Origin carries the public domain). Empty → strict Origin==Host")
-		metricsLn  = flag.String("metrics-listen", "", "NOT IMPLEMENTED: /metrics is served on the main --listen/--unix-socket with the same token. Any non-empty value is rejected fail-closed (exit 1) so a future loopback-only listener can be added without widening the attack surface today (GĐ2 mục 7c, issue #168)")
+		listen      = flag.String("listen", "127.0.0.1:7601", "listen address (host:port); empty disables TCP (unix-socket-only posture, S4)")
+		unixSocket  = flag.String("unix-socket", "", "unix socket path (S4, issue #116; socket 0600 + dir 0700 fail-closed, symlink/non-socket refused; empty = off; token auth stays REQUIRED on every transport)")
+		token       = flag.String("token", "", "bearer token (DISCOURAGED: visible in /proc/<pid>/cmdline; prefer $MINICTD_TOKEN or --token-file)")
+		tokenFile   = flag.String("token-file", "", "file holding the bearer token (first line)")
+		noAuth      = flag.Bool("insecure-no-auth", false, "allow running without a token (dev only: any local user could drive sandboxes as this uid)")
+		stateDir    = flag.String("state-dir", "", "instances root (default ~/.local/state/minictd)")
+		minictBin   = flag.String("minict-bin", "minict", "path to the patched minict runtime binary")
+		execBin     = flag.String("minict-exec-bin", "", "path to minict-exec (default: ./minict-exec beside this binary, then PATH)")
+		pastaBin    = flag.String("pasta-bin", "", "path to the pasta binary (passt project; pinned build via tools/fetch-pasta.sh; default: ./pasta beside this binary, then PATH). Only needed when an instance declares pasta_ports — then missing binary = fail-closed (D34)")
+		webproxy    = flag.String("webproxy", "", "path to tools/webproxy.py (host side of the unix-socket bridge)")
+		python      = flag.String("python", "python3", "interpreter for webproxy.py")
+		baseRootfs  = flag.String("base-rootfs", "", "base rootfs dir backing Image \"base\" (sandbox/rootfs from mkrootfs.sh)")
+		subnet      = flag.String("sandbox-subnet", "10.200.0.0/24", "defensive stub subnet reported by NetworkSubnets")
+		gateway     = flag.String("sandbox-gateway", "10.200.0.1", "defensive stub gateway reported by NetworkSubnets")
+		autostart   = flag.Bool("autostart", false, "on boot, Start() every instance that was running when the daemon went away (wake-recreate from spec.json; issue #91, D47)")
+		reconcile   = flag.Int("reconcile-interval", 0, "proactive A3 reconcile loop interval in seconds (0 = off): heal state.json for instances whose payload died outside a query (issue #91, D47)")
+		cgRoot      = flag.String("cgroup-root", os.Getenv("MINICTD_CGROUP_ROOT"), "cgroups v2 enforcement base (CG1/S2, issue #4; default $MINICTD_CGROUP_ROOT then the daemon's own delegated cgroup; enforcement degrades to notes + rlimit when no writable v2 subtree exists)")
+		traefikDir  = flag.String("traefik-dir", "", "directory for generated Traefik file-provider routes (G3, issue #97; one sandbox-<name>.yml per running instance; empty = feature off)")
+		tfDomain    = flag.String("traefik-domain", "localhost", "domain suffix for generated Traefik Host() rules (s-<name>.<domain>, G3)")
+		uiDir       = flag.String("ui-dir", "", "serve the GĐ3 static web console from this directory (console/out after `make console`) on the same listener; static files need no token, every API path still does; empty = UI off")
+		registryDir = flag.String("registry-dir", "", "serve a static template registry from this directory at /registry/ (index.json + .tar.gz blobs); POST /v1/registry/push creates entries from daemon templates; empty = off (issue #252)")
+		showVer     = flag.Bool("version", false, "print version and exit")
+		backend     = flag.String("backend", "minict", "runtime backend: minict (container, default) or firecracker (microVM, GĐ4 — requires /dev/kvm)")
+		logFormat   = flag.String("log-format", "json", "log format: text or json (default json, GĐ2 mục 7, issue #168). JSON emits one structured line per lifecycle event with time/level/msg/instance/op/result/duration_ms/request_id")
+		wsOrigin    = flag.String("ws-origin", "", "#218/D84: extra Origin host[:port] accepted by the WebSocket PTY endpoint (comma-separated; for proxied deployments where the listener Host is 127.0.0.1:port but the browser Origin carries the public domain). Empty → strict Origin==Host")
+		metricsLn   = flag.String("metrics-listen", "", "NOT IMPLEMENTED: /metrics is served on the main --listen/--unix-socket with the same token. Any non-empty value is rejected fail-closed (exit 1) so a future loopback-only listener can be added without widening the attack surface today (GĐ2 mục 7c, issue #168)")
 	)
 	flag.Parse()
 
@@ -186,6 +187,12 @@ func main() {
 			fatal(log, "%v", err)
 		}
 		log.Info("minictd: web console on", "ui_dir", *uiDir)
+	}
+	if *registryDir != "" {
+		if err := srv.SetRegistryDir(*registryDir); err != nil {
+			fatal(log, "%v", err)
+		}
+		log.Info("minictd: registry on", "registry_dir", *registryDir)
 	}
 	httpServer := &http.Server{
 		Addr:              *listen,
