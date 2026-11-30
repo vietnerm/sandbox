@@ -238,6 +238,14 @@ cleanup() {
     # (Setsid) — kill by the repo-unique binary path (same role as the
     # ocireg pkill above).
     pkill -TERM -f -- "tools/bin/pasta --foreground" 2>/dev/null || true
+    # MD66 stub state dir (issue #234, measured leak SIA audit PR #232):
+    # the stub daemon (dp6) is killed INSIDE the case, so the API-remove
+    # loop above cannot reach the md-stub payload — the daemon that would
+    # serve POST /remove is already dead when this trap runs, and the
+    # catch-all $STATE pkill below does not match the $WORK/s6-state argv.
+    # Kill by the per-run-unique stub state dir instead: measured leak was
+    # 2 md-stub shims ("sleep 600") surviving EVERY suite run.
+    pkill -TERM -f -- "$WORK/s6-state" 2>/dev/null || true
     # Catch-all (issue #91 dev session, measured leak): when this script's
     # stdout is a short-lived pipe consumer (grep/tail) the shell can die
     # by SIGPIPE BEFORE the EXIT trap runs — daemon2 (MD21) then outlives
@@ -247,8 +255,20 @@ cleanup() {
     pkill -TERM -f -- "$STATE" 2>/dev/null || true
     sleep 0.3
     pkill -KILL -f -- "$STATE" 2>/dev/null || true
+    pkill -KILL -f -- "$WORK/s6-state" 2>/dev/null || true
     wait 2>/dev/null
     rm -rf "$WORK"
+    # #234 assert: nothing matching the md-stub payload may outlive the
+    # suite. Placed in the trap (after the kills) so it verifies the
+    # cleanup itself, not the main flow; exit 1 here overrides the suite
+    # exit code — anti-vacuous by construction (removing the pkill lines
+    # above turns this assert red on the very next run).
+    if pgrep -f -- "minict .*md-stub" >/dev/null 2>&1; then
+        echo "FAIL (cleanup assert #234): md-stub processes outlived the suite:" >&2
+        pgrep -af -- "minict .*md-stub" | head -4 >&2
+        pkill -KILL -f -- "minict .*md-stub" 2>/dev/null || true
+        exit 1
+    fi
 }
 trap cleanup EXIT
 

@@ -103,3 +103,41 @@ tsc+next build clean. go build+vet OK. check-docs PASS. CI 8/8.
 === SDDA REPORT — 2026-11-30 (Phiên 50) ===
 Issue: #250 | PR: #251 | CI 8/8 | DAY PASS — registry UI hoàn tất
 ================================
+================================
+# Daily Log — 2026-11-30 (Phiên 51)
+
+## Phiên 51 — SDDA — chore #234 md-stub leak + xác minh GĐ4 (PR #chore)
+
+### Sync
+- Pull main `34cd663` (67 commit mới so với clone cũ 77a2f35). Date 2026-11-30 UTC.
+- GĐ4 1b a-g + mục 1 + mục 2 = XONG trên main (#257 DoD closed); #220 pasta closed (#224).
+
+### Xác minh GĐ4 (dev 5.10.134, không KVM/tun/cgv2)
+- go build ./... + go test ./... (minictd): PASS — gồm internal/firecracker (api/jail/
+  jailer/net/rootfs/vsock + unit tests).
+- make test: 10 suites, 0 FAIL (134 PASS + 13 SKIP env-gated — đúng pattern dev).
+- make test-minictd: PASS=67 SKIP=9 FAIL=0 (2 runs xanh sau repair; trước đó 1 run
+  FAIL không tái hiện — case không xác định được do log bị mất).
+- make perf-check: PASS — cold 2.30 ms / rss 1212 KB / disk 2.05 MB (gate ≤100/≤10240/≤20).
+
+### #234 — md-stub leak (chore, D86)
+- Root cause đo được: dp6 chết trong case ⇒ API-remove vô hiệu; catch-all $STATE
+  không match $WORK/s6-state. Fix: pkill TERM/KILL theo "$WORK/s6-state" + assert
+  pgrep "minict .*md-stub" cuối trap (exit 1). Mutant (tắt pkill) → assert đỏ rc=2.
+- 2 runs xanh liên tiếp, leak=0 sau mỗi run. Evidence: evidence/md-stub-cleanup.txt.
+
+### Sự cố phiên (đã sửa)
+- Edit tool expand TAB thật của md71 LIST (D83: "format dùng REAL TAB") → space ⇒
+  MD71 đỏ 4 runs. Repair python bytes; diff cuối +20/-0 thuần #234. Bài học: file
+  chứa TAB thật sửa bằng python/sed, không qua editor.
+
+### CVE check
+- (Bước 6 — sẽ chạy trước khi gộp; chưa phát hiện CVE mới ảnh hưởng trong phiên.)
+
+### Kế tiếp
+- #99 (MD25 wake negative control) rồi #221 phần 1 (none|egress) + phần 2 (firewall
+  design doc — chỉ thiết kế chờ owner duyệt).
+
+=== SDDA REPORT — 2026-11-30 (Phiên 51) ===
+Issue: #234 | PR: (draft sắp mở) | CI: (chờ run) | DAY PARTIAL — chores + GĐ4 verify
+================================
