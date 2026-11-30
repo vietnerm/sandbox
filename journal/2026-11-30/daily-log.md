@@ -212,3 +212,37 @@ Issue: #221 P1 code + P2 design | Mutant-NET: CAUGHT | Perf: PASS không đổi 
   boot loopback — template runtime chỉ kế thừa SeccompProfile (D59). Fix: kế thừa
   Network từ tspec khi request không khai (request wins, D59 parity) — posture
   class giống seccomp. Dev suite xanh lại PASS=69.
+================================
+# Daily Log — 2026-11-30 (Phiên 51d — tổng kết)
+
+## Phiên 51d — SDDA — merge + CVE check + tổng kết ngày
+
+### PR đã gộp trong ngày (squash, CI xanh từng cái)
+- #264 chore(#234) md-stub cleanup — `acfc262`
+- #265 test(#99) MD25b wake negative control — `3e7dbb2`
+- #266 feat(#221) network mode none|egress + console switch + design doc — `70a6f70`
+  (CI catch 2 lớp: template carry-over Network + hoist posture trước networkPlan)
+
+### CVE check (Bước 6)
+- cve-check.py --kernel 5.10.134: rc=0, 0 CVE mới ngoài watchlist; watchlist đủ
+  (CVE-2026-98432 CRITICAL đã track issue #8 — host-side). Evidence: cve/sdda-51.json.
+- cve-kernel.py (--discover-days 2): TIMEOUT 120s từ mạng sandbox này (NVD rate)
+  — không giả lập kết quả, ghi nhận; lần chạy CI kế sẽ phục vụ dải LTS.
+
+### Xác minh GĐ4 (đầu phiên)
+go test firecracker + ./... PASS; make test 10 suites 0 FAIL; test-minictd 0 FAIL;
+perf-check PASS 2.30/1212/2.05 → cuối phiên 2.42/1244/2.05 (gate ≤100/≤10240/≤20).
+
+=== SDDA REPORT — 2026-11-30 (tổng phiên 51+51b+51c+51d) ===
+Issue xử lý : #234 + #99 + #221 (P1 code + P2 design)
+PR mở       : 0 — cả 3 đã gộp (#264/#265/#266) — CI: xanh — draft: no
+CVE check   : 0 CVE mới ảnh hưởng; watchlist unchanged (#8 track CRITICAL)
+Escape test : make test 10 suites 0 FAIL (dev 134 PASS + 13 SKIP env-gated)
+Host        : unchanged
+Perf        : cold_start=2.42 ms | rss=1244 KB | disk=2.05 MB (gate PASS)
+Daily-log   : journal/2026-11-30/daily-log.md
+Ngày mai    : #221 P2 code (đợi owner duyệt hướng A/B) hoặc #221 follow-up
+              console Network tab nếu duyệt; fallback: Track M4/desktop GUI
+              (đủ điều kiện sau GĐ4, cần owner confirm)
+Trạng thái  : DAY PASS
+================================
