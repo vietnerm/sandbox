@@ -637,6 +637,15 @@ export async function minictdApi<T>(method: string, fullPath: string, body?: unk
   }
   if (path === "/v1/version" || path === "/v1/info") return r(await json("GET", path));
 
+  // Issue #250: registry index proxy (GET /v1/registry/index?url=...)
+  if (path === "/v1/registry/index" && method === "GET") {
+    const regUrl = q.get("url");
+    if (!regUrl) throw new MinictdError(400, "bad_request", "missing url parameter");
+    const insecure = q.get("insecure") === "1";
+    const fullUrl = `/v1/registry/index?url=${encodeURIComponent(regUrl)}${insecure ? "&insecure=1" : ""}`;
+    return r(await json("GET", fullUrl));
+  }
+
   return unsupported(method, path);
 }
 

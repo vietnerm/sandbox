@@ -22,6 +22,7 @@ import { navigate as go, usePath } from "@/console/ui";
 import { TerminalView } from "./views/sandbox-terminal";
 import { FileManagerView } from "./views/sandbox-files";
 import { TemplatesView } from "./views/templates";
+import { RegistryView } from "./views/registry";
 import { ApprovalsView } from "./views/approvals";
 import { UnsupportedView } from "./unsupported";
 import { filesSupported, viewSupported } from "@/lib/features";
@@ -67,6 +68,8 @@ function viewFromPath(pathname: string): {
       return { view: "create", sandboxId: null, nodeId: null };
     case "templates":
       return { view: "templates", sandboxId: null, nodeId: null };
+    case "registry":
+      return { view: "registry", sandboxId: null, nodeId: null };
     case "approvals":
       return { view: "approvals", sandboxId: null, nodeId: null };
     case "settings":
@@ -233,6 +236,7 @@ export function AppShell() {
                 {!ops && view === "monitoring" && <MonitoringView />}
                 {!ops && viewSupported(view) && view === "network" && <NetworkView />}
                 {!ops && view === "templates" && <TemplatesView />}
+                {!ops && view === "registry" && <RegistryView id="registry" />}
                 {!ops && viewSupported(view) && view === "approvals" && <ApprovalsView />}
                 {!ops && viewSupported(view) && view === "nodes" && (nodeId ? <NodeDetailView id={nodeId} /> : <NodesView />)}
                 {!ops && viewSupported(view) && view === "settings" && <SettingsView />}

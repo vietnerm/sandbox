@@ -11,6 +11,7 @@ export type ViewKey =
   | "sandboxes"
   | "create"
   | "templates"
+  | "registry"
   | "approvals"
   | "monitoring"
   | "network"

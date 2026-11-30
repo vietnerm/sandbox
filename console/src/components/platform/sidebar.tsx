@@ -4,6 +4,7 @@ import {
   Activity,
   BadgeCheck,
   Box,
+  Boxes,
   Layers,
   LayoutDashboard,
   Network,
@@ -26,6 +27,7 @@ const MAIN_NAV: Array<{ key: ViewKey; label: string; vi: string; icon: typeof Us
   { key: "overview",   label: "Overview",   vi: "Tổng quan",   icon: LayoutDashboard },
   { key: "sandboxes",  label: "Sandboxes",  vi: "Môi trường",  icon: Box },
   { key: "templates",  label: "Templates",  vi: "Mẫu",         icon: Layers },
+  { key: "registry",   label: "Registry",   vi: "Kho từ xa",   icon: Boxes },
   { key: "monitoring", label: "Monitoring", vi: "Giám sát",    icon: Activity },
 ];
 
