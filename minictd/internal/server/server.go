@@ -45,7 +45,8 @@ type Server struct {
 	log         *slog.Logger
 	uiDir       string           // GĐ3 static console root (SetUIDir); "" = UI off
 	registryDir string           // issue #252: static registry serving dir; "" = off
-	m9mURL      string           // issue #269: M9M scheduler URL (e.g. http://127.0.0.1:8080); "" = off
+	m9mURL      string           // issue #269: M9M scheduler URL (legacy proxy, "" = off)
+	scheduler   *Scheduler       // issue #269 v2: built-in cron scheduler
 	term        *terminalManager // GĐ3 mục 2 PTY sessions
 	// #218 (D84): extra allowed Origin hosts for the WS PTY endpoint (for
 	// proxied deployments where the listener Host is 127.0.0.1:port but the
@@ -58,8 +59,19 @@ type Server struct {
 // for the --ws-origin flag.
 func (s *Server) SetWSOriginAllow(allow []string) { s.wsOriginAllow = allow }
 
-// SetM9MURL configures the M9M scheduler proxy target (issue #269).
+// SetM9MURL configures the M9M scheduler proxy target (legacy, issue #269 v1).
 func (s *Server) SetM9MURL(url string) { s.m9mURL = url }
+
+// SetScheduler enables the built-in cron scheduler (issue #269 v2).
+func (s *Server) SetScheduler(stateDir string) error {
+	sc := NewScheduler(stateDir, s)
+	if err := sc.Load(); err != nil {
+		return fmt.Errorf("scheduler load: %w", err)
+	}
+	s.scheduler = sc
+	sc.Start()
+	return nil
+}
 
 // SetRegistryDir enables static registry file serving from dir (issue #252).
 // Serves /registry/index.json + /registry/<blob>.tar.gz. Public (no token).
@@ -115,12 +127,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/registry/index", s.handleRegistryIndex) // issue #250: proxy fetch index.json
 	mux.HandleFunc("POST /v1/registry/push", s.handleRegistryPush)  // issue #252: push template to local registry
 	mux.HandleFunc("POST /v1/registry/pull", s.handleRegistryPull)  // issue #252: pull from registry URL into template store
-	// M9M scheduler proxy (issue #269)
-	mux.HandleFunc("GET /v1/schedules", s.handleM9MSchedules)
-	mux.HandleFunc("POST /v1/schedules", s.handleM9MSchedules)
-	mux.HandleFunc("GET /v1/schedules/health", s.handleM9MHealth)
-	mux.HandleFunc("GET /v1/schedules/{id}", s.handleM9MScheduleItem)
-	mux.HandleFunc("DELETE /v1/schedules/{id}", s.handleM9MScheduleItem)
+	// Built-in scheduler (issue #269 v2): no external process needed
+	mux.HandleFunc("GET /v1/schedules", s.handleSchedulesList)
+	mux.HandleFunc("POST /v1/schedules", s.handleSchedulesCreate)
+	mux.HandleFunc("GET /v1/schedules/health", s.handleSchedulesHealth)
+	mux.HandleFunc("GET /v1/schedules/{id}", s.handleSchedulesGet)
+	mux.HandleFunc("DELETE /v1/schedules/{id}", s.handleSchedulesDelete)
 	mux.HandleFunc("GET /registry/", s.handleRegistryStatic)                   // issue #252: serve static registry files (no auth)
 	mux.HandleFunc("POST /v1/templates/{name}/remove", s.handleRemoveTemplate) // GĐ3 mục 1
 	mux.HandleFunc("POST /v1/backups/{name}/remove", s.handleRemoveBackup)
