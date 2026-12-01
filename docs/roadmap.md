@@ -949,3 +949,20 @@
 - Lưu ý sửa sai đếm cũ ("5/5 mục phụ đã có nền"): web tĩnh busybox + seccomp +
   netns KHÔNG nằm trong 5 mục này — chúng là điều kiện nền của GĐ1, không được
   đếm vào DoD tổng thể. Cột mốc thật của chúng xem ở "Đã xong" và manifest §7 GĐ1.
+
+## M9M Workflow Scheduler Integration (thiết kế, chờ owner duyệt)
+
+> **2026-12-01**: owner đề xuất tích hợp M9M (workflow scheduler) cạnh minictd.
+> M9M chạy như dịch vụ riêng (systemd --user), gọi HTTP API minictd để tạo/chạy
+> sandbox hoặc stack theo lịch (cron). Không code vào core — M9M là lớp ngoài (§9).
+
+Thiết kế chi tiết: `docs/m9m-integration-design.md`.
+
+- **Kiến trúc**: M9M :8080 → HTTP+token → minictd :7601 (127.0.0.1).
+- **Bảo mật**: token trong M9M credential, M9M UI mạng riêng.
+- **Workflow**: cron → POST /v1/run → /stop → /remove; hoặc stack up/down.
+- **Cài đặt**: mở rộng Ansible M5 hoặc examples/06-m9m-scheduler/.
+- **Phạm vi khi duyệt**: examples + workflow JSON, 0 code core. Tuỳ chọn: node tích hợp hoặc console tab.
+- **Fit §3**: core nhỏ (0 daemon impact), bỏ đi core vẫn hữu dụng, không phát minh lại.
+- **Fit §9**: lớp ngoài core gọi API (giống CLI/Ansible/GitHub Action).
+- **Fit §10**: scheduler cho agent platform (cron → microVM → task → cleanup).
