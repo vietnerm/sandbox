@@ -12,6 +12,7 @@ export type ViewKey =
   | "create"
   | "templates"
   | "registry"
+  | "schedules"
   | "approvals"
   | "monitoring"
   | "network"

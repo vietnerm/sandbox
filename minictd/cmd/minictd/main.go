@@ -48,6 +48,7 @@ func main() {
 		tfDomain    = flag.String("traefik-domain", "localhost", "domain suffix for generated Traefik Host() rules (s-<name>.<domain>, G3)")
 		uiDir       = flag.String("ui-dir", "", "serve the GĐ3 static web console from this directory (console/out after `make console`) on the same listener; static files need no token, every API path still does; empty = UI off")
 		registryDir = flag.String("registry-dir", "", "serve a static template registry from this directory at /registry/ (index.json + .tar.gz blobs); POST /v1/registry/push creates entries from daemon templates; empty = off (issue #252)")
+		m9mURL      = flag.String("m9m-url", "", "M9M workflow scheduler URL for /v1/schedules proxy (e.g. http://127.0.0.1:8080); empty = schedules off (issue #269)")
 		showVer     = flag.Bool("version", false, "print version and exit")
 		backend     = flag.String("backend", "minict", "runtime backend: minict (container, default) or firecracker (microVM, GĐ4 — requires /dev/kvm)")
 		logFormat   = flag.String("log-format", "json", "log format: text or json (default json, GĐ2 mục 7, issue #168). JSON emits one structured line per lifecycle event with time/level/msg/instance/op/result/duration_ms/request_id")
@@ -193,6 +194,10 @@ func main() {
 			fatal(log, "%v", err)
 		}
 		log.Info("minictd: registry on", "registry_dir", *registryDir)
+	}
+	if *m9mURL != "" {
+		srv.SetM9MURL(*m9mURL)
+		log.Info("minictd: M9M scheduler proxy on", "m9m_url", *m9mURL)
 	}
 	httpServer := &http.Server{
 		Addr:              *listen,

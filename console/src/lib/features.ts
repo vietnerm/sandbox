@@ -5,7 +5,7 @@
 import { isDemo } from "@/console/api";
 import type { ViewKey } from "./platform-data";
 
-const MINICTD_VIEWS: ReadonlySet<ViewKey> = new Set(["overview", "sandboxes", "create", "templates", "registry", "monitoring"]);
+const MINICTD_VIEWS: ReadonlySet<ViewKey> = new Set(["overview", "sandboxes", "create", "templates", "registry", "schedules", "monitoring"]);
 
 export function viewSupported(v: ViewKey): boolean {
   return isDemo() || MINICTD_VIEWS.has(v);
