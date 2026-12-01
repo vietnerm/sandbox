@@ -687,7 +687,7 @@
    → **Xong 2026-11-26** (owner duyệt): job `console` trong `ci.yml` chạy `make console`
      (`npm ci --ignore-scripts` + `tsc --noEmit` + `next build` + kiểm `out/index.html`).
 
-## Giai đoạn 4 — Backend microVM Firecracker (HIỆN TẠI — owner mở 2026-11-26)
+## Giai đoạn 4 — Backend microVM Firecracker (XONG — DoD đạt 2026-11-30 Phiên 49, #257)
 
 > GĐ3 DoD đạt (Phiên 37). Owner chỉ thị mở GĐ4 2026-11-26.
 > Mục 1–2 cần host có KVM; khi chưa có, SDDA làm Track M (bên dưới).
@@ -950,9 +950,18 @@
   netns KHÔNG nằm trong 5 mục này — chúng là điều kiện nền của GĐ1, không được
   đếm vào DoD tổng thể. Cột mốc thật của chúng xem ở "Đã xong" và manifest §7 GĐ1.
 
-## M9M Workflow Scheduler Integration (thiết kế, chờ owner duyệt)
+## Built-in Cron Scheduler (XONG — thay M9M-riêng, Phiên 52–53)
 
-> **2026-12-01**: owner đề xuất tích hợp M9M (workflow scheduler) cạnh minictd.
+> **CẬP NHẬT 2026-12-01:** hướng M9M-riêng (dịch vụ :8080 cạnh minictd) đã bị
+> thay bằng **built-in scheduler** trong daemon — 1 server, Go stdlib, không
+> process ngoài, không `--m9m-url`. Phiên 52 (#274, D89): `scheduler.go` +
+> console UI sync + toggle enable (PATCH `/v1/schedules/{id}`) + run-now
+> (POST `/v1/schedules/{id}/run`). Phiên 53 (D90): extract
+> `minictd/internal/stack` + wire `stack_up` action → `stack.Up` (cron →
+> deploy stack.json thật, không còn "not yet implemented"). Phần design
+> M9M-riêng dưới đây giữ làm **lịch sử thiết kế**.
+
+> **2026-12-01** (lịch sử): owner đề xuất tích hợp M9M (workflow scheduler) cạnh minictd.
 > M9M chạy như dịch vụ riêng (systemd --user), gọi HTTP API minictd để tạo/chạy
 > sandbox hoặc stack theo lịch (cron). Không code vào core — M9M là lớp ngoài (§9).
 

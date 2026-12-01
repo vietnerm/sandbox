@@ -1,0 +1,76 @@
+=== go test ./internal/stack/ ===
+=== RUN   TestParseStackValid
+--- PASS: TestParseStackValid (0.00s)
+=== RUN   TestParseStackUnknownField
+--- PASS: TestParseStackUnknownField (0.00s)
+=== RUN   TestParseStackMissingName
+--- PASS: TestParseStackMissingName (0.00s)
+=== RUN   TestParseStackBadDependsOn
+--- PASS: TestParseStackBadDependsOn (0.00s)
+=== RUN   TestTopoSort
+--- PASS: TestTopoSort (0.00s)
+=== RUN   TestTopoSortCircular
+--- PASS: TestTopoSortCircular (0.00s)
+=== RUN   TestValidatePastaPorts
+--- PASS: TestValidatePastaPorts (0.00s)
+=== RUN   TestParseStackPastaPortsBad
+--- PASS: TestParseStackPastaPortsBad (0.00s)
+=== RUN   TestParseStackReadyUnknownType
+--- PASS: TestParseStackReadyUnknownType (0.00s)
+=== RUN   TestParseStackReadyBadPort
+--- PASS: TestParseStackReadyBadPort (0.00s)
+=== RUN   TestParseStackExecReady
+--- PASS: TestParseStackExecReady (0.00s)
+=== RUN   TestWaitForReadyHTTPHappyAndTimeout
+--- PASS: TestWaitForReadyHTTPHappyAndTimeout (2.00s)
+=== RUN   TestWaitForReadyExec
+--- PASS: TestWaitForReadyExec (2.00s)
+=== RUN   TestStackDownMissingSkipped
+--- PASS: TestStackDownMissingSkipped (0.00s)
+=== RUN   TestStackDownHappy
+--- PASS: TestStackDownHappy (0.00s)
+=== RUN   TestStackDownRemoveErrorReported
+--- PASS: TestStackDownRemoveErrorReported (0.00s)
+=== RUN   TestStackDownStopErrorNoRemove
+--- PASS: TestStackDownStopErrorNoRemove (0.00s)
+=== RUN   TestWaitForReadyHTTPHangServer
+--- PASS: TestWaitForReadyHTTPHangServer (3.00s)
+=== RUN   TestStackUpMapsPastaPortsAndPids
+--- PASS: TestStackUpMapsPastaPortsAndPids (0.00s)
+=== RUN   TestPsReturnsRows
+--- PASS: TestPsReturnsRows (0.00s)
+PASS
+ok  	github.com/vietnerm/sandbox/minictd/internal/stack	7.008s
+
+=== go test ./internal/server/ -run 'TestScheduler|TestStack' ===
+=== RUN   TestSchedulerCreateListDelete
+--- PASS: TestSchedulerCreateListDelete (0.00s)
+=== RUN   TestSchedulerCreateInvalidCron
+--- PASS: TestSchedulerCreateInvalidCron (0.00s)
+=== RUN   TestSchedulerUpdateToggle
+--- PASS: TestSchedulerUpdateToggle (0.00s)
+=== RUN   TestSchedulerUpdateInvalidCron
+--- PASS: TestSchedulerUpdateInvalidCron (0.00s)
+=== RUN   TestSchedulerUpdateNotFound
+--- PASS: TestSchedulerUpdateNotFound (0.00s)
+=== RUN   TestSchedulerTriggerNotFound
+--- PASS: TestSchedulerTriggerNotFound (0.00s)
+=== RUN   TestSchedulerTriggerStackUp
+--- PASS: TestSchedulerTriggerStackUp (0.00s)
+=== RUN   TestSchedulerTriggerStackUpNoImage
+--- PASS: TestSchedulerTriggerStackUpNoImage (0.00s)
+=== RUN   TestSchedulerTriggerRunMissingFields
+--- PASS: TestSchedulerTriggerRunMissingFields (0.00s)
+PASS
+ok  	github.com/vietnerm/sandbox/minictd/internal/server	0.009s
+
+=== go build ./... ===
+warning: GOPATH set to GOROOT (/home/z/go) has no effect
+build OK
+
+=== go vet ./... ===
+warning: GOPATH set to GOROOT (/home/z/go) has no effect
+vet OK
+
+=== gofmt -l ===
+(end)

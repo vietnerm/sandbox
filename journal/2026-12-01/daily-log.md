@@ -92,3 +92,56 @@ Ngày mai    : wire `stack_up` action vào `sandbox stack up` (cmd/sandbox/stack
               stack_up, recordRun ghi error). Follow-up tự nhiên sau PR #274.
 Trạng thái  : DAY PASS — PR #274 merged `ee77917`, #273 auto-closed, branch deleted
 ================================
+
+# Phiên 53 — SDDA — extract internal/stack + wire scheduler stack_up
+
+## Sync
+- Pull main `f4548a4` (Phiên 52 kết). Env reset giữa lượt → re-clone + tải
+  Go 1.23.4; base đã có Phiên 52 (ee77917 feat + f4548a4 chore).
+- 0 PR mở; 1 issue mở (#8 CVE p2). GĐ4 XONG, Track M xong (M4 chờ owner).
+- Phát hiện gap: Phiên 52 scheduler `ActionStackUp` vẫn trả "not yet
+  implemented"; stack logic nằm trong `cmd/sandbox` (package main) → daemon
+  không import được. Roadmap M9M section (line 953) + GĐ4 header (line 690)
+  stale.
+
+## Issue xử lý
+- #(mới mở) `feat(scheduler): wire stack_up via internal/stack package +
+  stale roadmap` — D90.
+
+## Development
+- Nhánh: `feat/stack-up-wire`
+- **Extract** `minictd/internal/stack/stack.go` (mới): types + functions
+  exported (Parse/TopoSort/Up/Down/Ps/WaitForReady/Cleanup/validators),
+  nhận `contract.Runtime`. `Ps` trả `[]StatusRow`.
+- **CLI**: `git rm cmd/sandbox/stack.go stack_test.go`; `main.go` thin wrapper
+  (4 call site → `stack.*`, Ps → `emitJSON(rows)`).
+- **Scheduler** `scheduler.go`: `ActionStackUp` → `stack.Parse` + `stack.Up
+  (ctx, sc.server.store, sf)` (không còn "not yet implemented").
+- **Test** `internal/stack/stack_test.go` (move 16 + stubRuntime + TestPsReturnsRows
+  = 17). `scheduler_test.go`: TestSchedulerTriggerStackUp đổi assertion +
+  TestSchedulerTriggerStackUpNoImage (wired end-to-end qua Store).
+- **Docs** roadmap: GĐ4 "HIỆN TẠI" → "XONG (#257)"; M9M section → "Built-in
+  Cron Scheduler (XONG — Phiên 52–53)" + banner D89/D90.
+
+## Validation
+- `go build ./...` OK; `go vet ./...` OK; `gofmt -l` sạch.
+- `go test ./internal/stack/` PASS (17 case incl. hang-server timeout).
+- `go test ./...` toàn minictd PASS (cmd/sandbox refactor OK, server OK).
+- `tools/check-docs.sh` PASS (D1–D4).
+- Evidence: `journal/2026-12-01/evidence/stack-up-wire.txt`.
+
+## CVE Check
+- Refactor không chạm namespace/syscall — chỉ move code + wire call tới Store
+  API có sẵn. Watchlist unchanged (#8 host-side). CI cve-daily chạy trước merge.
+
+=== SDDA REPORT — 2026-12-01 (Phiên 53) ===
+Issue xử lý : #(mới mở) extract internal/stack + wire stack_up + stale roadmap
+PR mở       : #(mới mở) feat/stack-up-wire — CI: chờ run
+CVE check   : 0 CVE mới ảnh hưởng (refactor, không ns/syscall)
+Escape test : go test ./... PASS toàn minictd; check-docs PASS
+Host        : unchanged
+Perf        : code MOVE (không thêm mới) — binary/rss không đổi
+Daily-log   : journal/2026-12-01/daily-log.md (Phiên 53)
+Ngày mai    : chờ CI xanh → SCR/SIA → merge; M4 cluster chờ owner duyệt.
+Trạng thái  : DAY PARTIAL — code xong, push + PR mở, chờ CI/SCR/SIA/merge
+================================

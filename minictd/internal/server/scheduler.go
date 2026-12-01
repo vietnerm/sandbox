@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/vietnerm/sandbox/minictd/contract"
+	"github.com/vietnerm/sandbox/minictd/internal/stack"
 )
 
 // ScheduleAction is what the scheduler does when a schedule fires.
@@ -353,7 +354,17 @@ func (sc *Scheduler) fireAction(s Schedule) error {
 		}
 		return nil
 	case ActionStackUp:
-		return fmt.Errorf("stack_up %s: not yet implemented in daemon", s.StackFile)
+		if s.StackFile == "" {
+			return fmt.Errorf("stack_up schedule %q: stack_file required", s.Name)
+		}
+		sf, err := stack.Parse(s.StackFile)
+		if err != nil {
+			return fmt.Errorf("stack_up %s: parse: %w", s.StackFile, err)
+		}
+		if err := stack.Up(ctx, sc.server.store, sf); err != nil {
+			return fmt.Errorf("stack_up %s: %w", s.StackFile, err)
+		}
+		return nil
 	default:
 		return fmt.Errorf("unknown action %q", s.Action)
 	}

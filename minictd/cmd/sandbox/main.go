@@ -44,6 +44,7 @@ import (
 	"time"
 
 	"github.com/vietnerm/sandbox/minictd/contract"
+	"github.com/vietnerm/sandbox/minictd/internal/stack"
 )
 
 const usage = `sandbox — minictd client (issue #91). See package comment for commands.`
@@ -277,17 +278,21 @@ loop:
 				}
 			}
 		}
-		sf, err := parseStack(file)
+		sf, err := stack.Parse(file)
 		if err != nil {
 			return err
 		}
 		switch sub {
 		case "up":
-			return stackUp(ctx, rt, sf)
+			return stack.Up(ctx, rt, sf)
 		case "down":
-			return stackDown(ctx, rt, sf)
+			return stack.Down(ctx, rt, sf)
 		case "ps":
-			return stackPs(ctx, rt, sf)
+			rows, err := stack.Ps(ctx, rt, sf)
+			if err != nil {
+				return err
+			}
+			return emitJSON(rows)
 		default:
 			return errUsage("stack %q — want up|down|ps", sub)
 		}
