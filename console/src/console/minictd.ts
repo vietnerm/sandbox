@@ -671,6 +671,18 @@ export async function minictdApi<T>(method: string, fullPath: string, body?: unk
   if (path === "/v1/registry/pull" && method === "POST") {
     return r(await json("POST", "/v1/registry/pull", body));
   }
+  // Issue #269: M9M schedules proxy
+  if (path === "/v1/schedules" && (method === "GET" || method === "POST")) {
+    return r(await json(method, "/v1/schedules", body));
+  }
+  if (path === "/v1/schedules/health" && method === "GET") {
+    return r(await json("GET", "/v1/schedules/health"));
+  }
+  if (seg[0] === "v1" && seg[1] === "schedules" && seg[2] && seg.length === 3) {
+    const id = decodeURIComponent(seg[2]);
+    if (method === "GET") return r(await json("GET", `/v1/schedules/${enc(id)}`));
+    if (method === "DELETE") return r(await json("DELETE", `/v1/schedules/${enc(id)}`));
+  }
 
   return unsupported(method, path);
 }

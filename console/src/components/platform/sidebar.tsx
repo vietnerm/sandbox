@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   Box,
   Boxes,
+  Calendar,
   Layers,
   LayoutDashboard,
   Network,
@@ -28,6 +29,7 @@ const MAIN_NAV: Array<{ key: ViewKey; label: string; vi: string; icon: typeof Us
   { key: "sandboxes",  label: "Sandboxes",  vi: "Môi trường",  icon: Box },
   { key: "templates",  label: "Templates",  vi: "Mẫu",         icon: Layers },
   { key: "registry",   label: "Registry",   vi: "Kho từ xa",   icon: Boxes },
+  { key: "schedules",  label: "Schedules",  vi: "Lịch trình",  icon: Calendar },
   { key: "monitoring", label: "Monitoring", vi: "Giám sát",    icon: Activity },
 ];
 
