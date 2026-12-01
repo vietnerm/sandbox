@@ -197,7 +197,13 @@ func main() {
 	}
 	if *m9mURL != "" {
 		srv.SetM9MURL(*m9mURL)
-		log.Info("minictd: M9M scheduler proxy on", "m9m_url", *m9mURL)
+		log.Info("minictd: M9M scheduler proxy on (legacy)", "m9m_url", *m9mURL)
+	}
+	// Built-in scheduler: always enabled (schedules.json in state dir).
+	if err := srv.SetScheduler(*stateDir); err != nil {
+		log.Warn("minictd: scheduler load failed", "err", err.Error())
+	} else {
+		log.Info("minictd: built-in scheduler on")
 	}
 	httpServer := &http.Server{
 		Addr:              *listen,
