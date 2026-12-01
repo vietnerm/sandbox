@@ -14,6 +14,7 @@ package server
 import (
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -223,9 +224,10 @@ func TestSchedulerTriggerStackUp(t *testing.T) {
 		Action: ActionStackUp, StackFile: "stack.json",
 	})
 	err := sc.Trigger(s.ID)
-	if err == nil || !strings.Contains(err.Error(), "not yet implemented") {
-		t.Fatalf("Trigger stack_up err = %v, want 'not yet implemented'", err)
+	if err == nil {
+		t.Fatal("Trigger stack_up with missing file returned nil")
 	}
+	// stack.Parse fails on a non-existent file before any store call.
 	got := sc.List()[0]
 	if got.RunCount != 1 {
 		t.Errorf("RunCount = %d, want 1", got.RunCount)
@@ -236,8 +238,34 @@ func TestSchedulerTriggerStackUp(t *testing.T) {
 	if got.NextRun == "" {
 		t.Error("NextRun not recomputed")
 	}
-	if got.LastError == "" || !strings.Contains(got.LastError, "not yet implemented") {
-		t.Errorf("LastError = %q, want the fire error", got.LastError)
+	if got.LastError == "" || !strings.Contains(got.LastError, "stack") {
+		t.Errorf("LastError = %q, want a stack parse/open error", got.LastError)
+	}
+}
+
+// TestSchedulerTriggerStackUpNoImage wires stack_up end-to-end through the
+// real Store: a valid stack.json whose service has no image makes stack.Up
+// call Store.Run, which rejects an empty image fast (no namespace/syscall).
+// Proves the scheduler → stack.Parse → stack.Up → Store path is wired.
+func TestSchedulerTriggerStackUpNoImage(t *testing.T) {
+	sc := newTestScheduler(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "stack.json")
+	os.WriteFile(path, []byte(`{"name":"st","services":{"web":{"image":""}}}`), 0o644)
+	s, _ := sc.Create(Schedule{
+		Name: "deploy", Cron: "0 0 * * *", Enabled: true,
+		Action: ActionStackUp, StackFile: path,
+	})
+	err := sc.Trigger(s.ID)
+	if err == nil {
+		t.Fatal("Trigger stack_up with empty image returned nil — Store.Run should reject it")
+	}
+	got := sc.List()[0]
+	if got.RunCount != 1 {
+		t.Errorf("RunCount = %d, want 1 (failed fire still counts)", got.RunCount)
+	}
+	if got.LastError == "" || !strings.Contains(got.LastError, "Image") {
+		t.Errorf("LastError = %q, want Store.Run's 'Image is required' rejection", got.LastError)
 	}
 }
 

@@ -1,4 +1,4 @@
-package main
+package stack
 
 import (
 	"context"
@@ -28,9 +28,9 @@ func TestParseStackValid(t *testing.T) {
 		}
 	}`), 0644)
 
-	sf, err := parseStack(path)
+	sf, err := Parse(path)
 	if err != nil {
-		t.Fatalf("parseStack: %v", err)
+		t.Fatalf("Parse: %v", err)
 	}
 	if sf.Name != "test" {
 		t.Errorf("name: got %q, want test", sf.Name)
@@ -48,7 +48,7 @@ func TestParseStackUnknownField(t *testing.T) {
 	path := filepath.Join(dir, "bad.json")
 	os.WriteFile(path, []byte(`{"name":"x","services":{"a":{"image":"base","bogus_field":true}}}`), 0644)
 
-	_, err := parseStack(path)
+	_, err := Parse(path)
 	if err == nil {
 		t.Fatal("expected error for unknown field, got nil")
 	}
@@ -59,7 +59,7 @@ func TestParseStackMissingName(t *testing.T) {
 	path := filepath.Join(dir, "noname.json")
 	os.WriteFile(path, []byte(`{"services":{"a":{"image":"base"}}}`), 0644)
 
-	_, err := parseStack(path)
+	_, err := Parse(path)
 	if err == nil {
 		t.Fatal("expected error for missing name")
 	}
@@ -70,7 +70,7 @@ func TestParseStackBadDependsOn(t *testing.T) {
 	path := filepath.Join(dir, "baddep.json")
 	os.WriteFile(path, []byte(`{"name":"x","services":{"a":{"image":"base","depends_on":["nonexistent"]}}}`), 0644)
 
-	_, err := parseStack(path)
+	_, err := Parse(path)
 	if err == nil {
 		t.Fatal("expected error for depends_on unknown service")
 	}
@@ -82,9 +82,9 @@ func TestTopoSort(t *testing.T) {
 		"db":    {},
 		"cache": {DependsOn: []string{"db"}},
 	}
-	order, err := topoSort(services)
+	order, err := TopoSort(services)
 	if err != nil {
-		t.Fatalf("topoSort: %v", err)
+		t.Fatalf("TopoSort: %v", err)
 	}
 	// db must come before cache and web; cache before web
 	pos := map[string]int{}
@@ -107,7 +107,7 @@ func TestTopoSortCircular(t *testing.T) {
 		"a": {DependsOn: []string{"b"}},
 		"b": {DependsOn: []string{"a"}},
 	}
-	_, err := topoSort(services)
+	_, err := TopoSort(services)
 	if err == nil {
 		t.Fatal("expected circular dependency error")
 	}
@@ -115,11 +115,11 @@ func TestTopoSortCircular(t *testing.T) {
 
 // ---------- M2 residuals d–i (#203, D76) ----------
 
-func TestValidatePastaPortsStack(t *testing.T) {
+func TestValidatePastaPorts(t *testing.T) {
 	good := [][]string{
 		{"8080:80"},
 		{"tcp/5353:53", "udp/1053:53"},
-		{strconv.Itoa(stackPastaHostMin) + ":80", "tcp/" + strconv.Itoa(stackPastaHostMax) + ":65535"},
+		{strconv.Itoa(PastaHostMin) + ":80", "tcp/" + strconv.Itoa(PastaHostMax) + ":65535"},
 	}
 	bad := map[string][]string{
 		"garbage":       {"tcp/abc:def"},
@@ -130,15 +130,15 @@ func TestValidatePastaPortsStack(t *testing.T) {
 		"dup host bind": {"8080:80", "tcp/8080:90"},
 		"range dash":    {"8080-8090:80"},
 		"bad proto":     {"sctp/8080:80"},
-		"cap exceeded":  {fmt.Sprintf("%d:80", stackPastaHostMin), fmt.Sprintf("%d:81", stackPastaHostMin+1), fmt.Sprintf("%d:82", stackPastaHostMin+2), fmt.Sprintf("%d:83", stackPastaHostMin+3), fmt.Sprintf("%d:84", stackPastaHostMin+4), fmt.Sprintf("%d:85", stackPastaHostMin+5), fmt.Sprintf("%d:86", stackPastaHostMin+6), fmt.Sprintf("%d:87", stackPastaHostMin+7), fmt.Sprintf("%d:88", stackPastaHostMin+8), fmt.Sprintf("%d:89", stackPastaHostMin+9), fmt.Sprintf("%d:90", stackPastaHostMin+10), fmt.Sprintf("%d:91", stackPastaHostMin+11), fmt.Sprintf("%d:92", stackPastaHostMin+12), fmt.Sprintf("%d:93", stackPastaHostMin+13), fmt.Sprintf("%d:94", stackPastaHostMin+14), fmt.Sprintf("%d:95", stackPastaHostMin+15), fmt.Sprintf("%d:96", stackPastaHostMin+16)},
+		"cap exceeded":  {fmt.Sprintf("%d:80", PastaHostMin), fmt.Sprintf("%d:81", PastaHostMin+1), fmt.Sprintf("%d:82", PastaHostMin+2), fmt.Sprintf("%d:83", PastaHostMin+3), fmt.Sprintf("%d:84", PastaHostMin+4), fmt.Sprintf("%d:85", PastaHostMin+5), fmt.Sprintf("%d:86", PastaHostMin+6), fmt.Sprintf("%d:87", PastaHostMin+7), fmt.Sprintf("%d:88", PastaHostMin+8), fmt.Sprintf("%d:89", PastaHostMin+9), fmt.Sprintf("%d:90", PastaHostMin+10), fmt.Sprintf("%d:91", PastaHostMin+11), fmt.Sprintf("%d:92", PastaHostMin+12), fmt.Sprintf("%d:93", PastaHostMin+13), fmt.Sprintf("%d:94", PastaHostMin+14), fmt.Sprintf("%d:95", PastaHostMin+15), fmt.Sprintf("%d:96", PastaHostMin+16)},
 	}
 	for _, entries := range good {
-		if err := validatePastaPortsStack(entries); err != nil {
+		if err := ValidatePastaPorts(entries); err != nil {
 			t.Errorf("want OK for %v, got %v", entries, err)
 		}
 	}
 	for why, entries := range bad {
-		err := validatePastaPortsStack(entries)
+		err := ValidatePastaPorts(entries)
 		if err == nil {
 			t.Errorf("want error for %s: %v", why, entries)
 		}
@@ -149,7 +149,7 @@ func TestParseStackPastaPortsBad(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "stack.json")
 	os.WriteFile(path, []byte(`{"name":"x","services":{"web":{"image":"base","pasta_ports":["80:80"]}}}`), 0644)
-	_, err := parseStack(path)
+	_, err := Parse(path)
 	if err == nil {
 		t.Fatal("reserved host port 80 must fail at parse, before any instance starts")
 	}
@@ -162,7 +162,7 @@ func TestParseStackReadyUnknownType(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "stack.json")
 	os.WriteFile(path, []byte(`{"name":"x","services":{"a":{"image":"base","ready":{"type":"grpc","port":8080}}}}`), 0644)
-	_, err := parseStack(path)
+	_, err := Parse(path)
 	if err == nil {
 		t.Fatal("unknown ready type must fail at parse time, not at run time (#203 e)")
 	}
@@ -181,7 +181,7 @@ func TestParseStackReadyBadPort(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "stack.json")
 		os.WriteFile(path, []byte(`{"name":"x","services":{"a":{"image":"base","ready":`+spec+`}}}`), 0644)
-		if _, err := parseStack(path); err == nil {
+		if _, err := Parse(path); err == nil {
 			t.Errorf("ready %s must fail port validation", spec)
 		}
 	}
@@ -191,7 +191,7 @@ func TestParseStackExecReady(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.json")
 	os.WriteFile(good, []byte(`{"name":"x","services":{"a":{"image":"base","ready":{"type":"exec","cmd":["/bin/true"]}}}}`), 0644)
-	sf, err := parseStack(good)
+	sf, err := Parse(good)
 	if err != nil {
 		t.Fatalf("exec ready with cmd must parse: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestParseStackExecReady(t *testing.T) {
 	}
 	bad := filepath.Join(dir, "bad.json")
 	os.WriteFile(bad, []byte(`{"name":"x","services":{"a":{"image":"base","ready":{"type":"exec"}}}}`), 0644)
-	if _, err := parseStack(bad); err == nil {
+	if _, err := Parse(bad); err == nil {
 		t.Fatal("exec ready without cmd must fail at parse")
 	}
 }
@@ -213,7 +213,7 @@ func TestWaitForReadyHTTPHappyAndTimeout(t *testing.T) {
 	u := srv.URL[len("http://"):]
 	port, _ := strconv.Atoi(u[strings.LastIndex(u, ":")+1:])
 	rdy := &ReadyDef{Type: "http", Port: port, TimeoutS: 10}
-	if err := waitForReady(context.Background(), &stubRuntime{}, "inst", rdy); err != nil {
+	if err := WaitForReady(context.Background(), &stubRuntime{}, "inst", rdy); err != nil {
 		t.Fatalf("happy path: %v", err)
 	}
 	// Closed port → connection refused every attempt → timeout error
@@ -221,7 +221,7 @@ func TestWaitForReadyHTTPHappyAndTimeout(t *testing.T) {
 	closed := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 	rdyBad := &ReadyDef{Type: "http", Port: closed, TimeoutS: 2}
-	err := waitForReady(context.Background(), &stubRuntime{}, "inst", rdyBad)
+	err := WaitForReady(context.Background(), &stubRuntime{}, "inst", rdyBad)
 	if err == nil || !strings.Contains(err.Error(), "timeout after 2s") {
 		t.Errorf("want timeout after 2s, got %v", err)
 	}
@@ -229,12 +229,12 @@ func TestWaitForReadyHTTPHappyAndTimeout(t *testing.T) {
 
 func TestWaitForReadyExec(t *testing.T) {
 	ok := &stubRuntime{execRes: contract.ExecV2Result{ExitCode: 0}}
-	if err := waitForReady(context.Background(), ok, "inst", &ReadyDef{Type: "exec", Cmd: []string{"/bin/true"}, TimeoutS: 5}); err != nil {
+	if err := WaitForReady(context.Background(), ok, "inst", &ReadyDef{Type: "exec", Cmd: []string{"/bin/true"}, TimeoutS: 5}); err != nil {
 		t.Fatalf("exec exit 0 must be ready: %v", err)
 	}
 	// exit 1 forever → poll until deadline, then timeout
 	bad := &stubRuntime{execRes: contract.ExecV2Result{ExitCode: 1}}
-	err := waitForReady(context.Background(), bad, "inst", &ReadyDef{Type: "exec", Cmd: []string{"/bin/false"}, TimeoutS: 2})
+	err := WaitForReady(context.Background(), bad, "inst", &ReadyDef{Type: "exec", Cmd: []string{"/bin/false"}, TimeoutS: 2})
 	if err == nil || !strings.Contains(err.Error(), "timeout after 2s") {
 		t.Errorf("want timeout after 2s, got %v", err)
 	}
@@ -320,7 +320,7 @@ func stackTestFile(t *testing.T) *StackFile {
 
 func TestStackDownMissingSkipped(t *testing.T) {
 	rt := &stubRuntime{stopNotFound: map[string]bool{"st-web": true, "st-db": true}}
-	if err := stackDown(context.Background(), rt, stackTestFile(t)); err != nil {
+	if err := Down(context.Background(), rt, stackTestFile(t)); err != nil {
 		t.Fatalf("all-missing stack down must be a no-op success (#203 g): %v", err)
 	}
 	if len(rt.removed) != 0 || len(rt.stopped) != 0 {
@@ -330,7 +330,7 @@ func TestStackDownMissingSkipped(t *testing.T) {
 
 func TestStackDownHappy(t *testing.T) {
 	rt := &stubRuntime{}
-	if err := stackDown(context.Background(), rt, stackTestFile(t)); err != nil {
+	if err := Down(context.Background(), rt, stackTestFile(t)); err != nil {
 		t.Fatalf("happy down: %v", err)
 	}
 	if len(rt.removed) != 2 || len(rt.stopped) != 2 {
@@ -340,7 +340,7 @@ func TestStackDownHappy(t *testing.T) {
 
 func TestStackDownRemoveErrorReported(t *testing.T) {
 	rt := &stubRuntime{removeFail: fmt.Errorf("boom-500")}
-	err := stackDown(context.Background(), rt, stackTestFile(t))
+	err := Down(context.Background(), rt, stackTestFile(t))
 	if err == nil || !strings.Contains(err.Error(), "boom-500") {
 		t.Fatalf("real remove error must surface, not be swallowed: %v", err)
 	}
@@ -351,7 +351,7 @@ func TestStackDownRemoveErrorReported(t *testing.T) {
 
 func TestStackDownStopErrorNoRemove(t *testing.T) {
 	rt := &stubRuntime{stopFail: fmt.Errorf("stop-boom")}
-	err := stackDown(context.Background(), rt, stackTestFile(t))
+	err := Down(context.Background(), rt, stackTestFile(t))
 	if err == nil || !strings.Contains(err.Error(), "stop-boom") {
 		t.Fatalf("real stop error must surface: %v", err)
 	}
@@ -387,7 +387,7 @@ func TestWaitForReadyHTTPHangServer(t *testing.T) {
 	defer l.Close()
 	port := l.Addr().(*net.TCPAddr).Port
 	start := time.Now()
-	err = waitForReady(context.Background(), &stubRuntime{}, "inst", &ReadyDef{Type: "http", Port: port, TimeoutS: 2})
+	err = WaitForReady(context.Background(), &stubRuntime{}, "inst", &ReadyDef{Type: "http", Port: port, TimeoutS: 2})
 	el := time.Since(start)
 	if err == nil || !strings.Contains(err.Error(), "timeout after 2s") {
 		t.Fatalf("want timeout after 2s, got %v", err)
@@ -402,8 +402,8 @@ func TestStackUpMapsPastaPortsAndPids(t *testing.T) {
 	sf := &StackFile{Name: "st", Services: map[string]ServiceDef{
 		"web": {Image: "base", PastaPorts: []string{"8080:80"}, PidsLimit: 512},
 	}}
-	if err := stackUp(context.Background(), rt, sf); err != nil {
-		t.Fatalf("stackUp: %v", err)
+	if err := Up(context.Background(), rt, sf); err != nil {
+		t.Fatalf("Up: %v", err)
 	}
 	if len(rt.ran) != 1 || rt.ran[0] != "st-web" {
 		t.Fatalf("ran: %v", rt.ran)
@@ -413,5 +413,27 @@ func TestStackUpMapsPastaPortsAndPids(t *testing.T) {
 	}
 	if rt.lastSpec.PidsLimit != 512 {
 		t.Errorf("PidsLimit not mapped: %d", rt.lastSpec.PidsLimit)
+	}
+}
+
+// TestPsReturnsRows covers the extracted Ps (no longer calls emitJSON):
+// it returns StatusRow slices the caller renders. Missing instances report
+// "missing"; present ones report the daemon State.Status.
+func TestPsReturnsRows(t *testing.T) {
+	rt := &stubRuntime{}
+	rows, err := Ps(context.Background(), rt, stackTestFile(t))
+	if err != nil {
+		t.Fatalf("Ps: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("want 2 rows, got %d (%v)", len(rows), rows)
+	}
+	// stubRuntime.Inspect returns an empty ContainerJSON → State.Status ""
+	// (not "missing", which only happens on Inspect error). Either way the
+	// row carries a Name.
+	for _, r := range rows {
+		if r.Name == "" {
+			t.Errorf("row has empty name: %+v", r)
+		}
 	}
 }
