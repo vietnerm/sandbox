@@ -142,6 +142,17 @@ Escape test : go test ./... PASS toàn minictd; check-docs PASS
 Host        : unchanged
 Perf        : code MOVE (không thêm mới) — binary/rss không đổi
 Daily-log   : journal/2026-12-01/daily-log.md (Phiên 53)
-Ngày mai    : chờ CI xanh → SCR/SIA → merge; M4 cluster chờ owner duyệt.
-Trạng thái  : DAY PARTIAL — code xong, push + PR mở, chờ CI/SCR/SIA/merge
+## Phiên 53b — merge (close-out)
+- CI @ `6de3a93`: 8/8 check-runs `success`.
+- SCR RETEST comment đăng (PR #277): stack 17 case + scheduler 2 new + cmd/sandbox refactor + full suite PASS.
+- SIA AUDIT comment đăng: `audit:pass`, 3 low (stack_down no enum follow-up; stack.Up sync 120s; Ps API breaking internal only).
+- PR #277: draft → ready (GraphQL) → squash merge `2853d30`.
+- Issue #276 auto-close (completed, 2026-12-01T09:18:41Z).
+- Branch `feat/stack-up-wire` deleted (HTTP 204).
+- Remote chỉ còn `main` + owner KEEP. Local main synced `2853d30`.
+
+Ngày mai    : M4 cluster chờ owner duyệt (design-only); GĐ5 Appliance OS chờ
+              owner. Fallback: `ActionStackDown` enum + async stack.Up nếu
+              cần cron dọn stack / stack lớn.
+Trạng thái  : DAY PASS — PR #277 merged `2853d30`, #276 auto-closed, branch deleted
 ================================
