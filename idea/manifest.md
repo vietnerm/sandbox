@@ -256,6 +256,9 @@ có sẵn sớm), cập nhật manifest + roadmap **trước** khi code. Mỗi i
 - 2026-11-26: GĐ3 DoD đạt (Phiên 37); owner chỉ thị mở **GĐ4**. Precondition check
   (Phiên 38 #191): no /dev/kvm on dev + CI standard runner → GĐ4 research-only cho
   đến khi có KVM-capable host.
+- 2026-11-30: GĐ4 DoD đạt (Phiên 48-49). 1b (a-g) + mục 1 (code thật) + mục 2
+  (benchmark) tất cả xong. Track M (M1-M3e+M5) xong; chỉ M4 (cluster) chờ owner.
+  Trước khi mở GĐ5 (Appliance OS) phải dừng và hỏi owner.
 - 2026-11-26 (D74): owner duyệt đưa góp ý review ngoài vào hướng dự án: nguyên tắc
   "mặc định tối thiểu / core nhỏ / không phát minh lại / nhãn trạng thái" (§3), kernel
   distro không patch (§5), và **track Mở rộng** §9 (stack.yaml, registry template

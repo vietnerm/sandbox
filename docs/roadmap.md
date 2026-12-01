@@ -794,7 +794,9 @@
 
 - Xong: #206 PTY fail-closed (PR #210, D77) · #208 Files qua execv2 (PR #212, D79) ·
   #209 uptime + heal stale state (PR #213, D80) · bản sửa của owner, gồm TAB thật trong
-  `stat -c`, bật trang Files, input UTF-8 gửi tuần tự, locale PTY (PR #217).
+  `stat -c`, bật trang Files, input UTF-8 gửi tuần tự, locale PTY (PR #217) ·
+  #234 md-stub cleanup (PR #264) · #99 MD25b wake negative control (PR #265) ·
+  #221 network mode none|egress + console switch (PR #266).
 1. **#220 (security)**: pasta mặc định `auto` (UDP inbound, bind 0.0.0.0, sandbox gọi vào
    127.0.0.1 của host). Đo rồi mới sửa; mặc định fail-closed (`-u none -T none -U none`,
    forward bind 127.0.0.1, công khai phải opt-in). Tới khi xong, manifest §6 "chỉ mở port
@@ -831,7 +833,7 @@
 
 ## Track M — Mở rộng ngoài core (manifest §9, D74, từ 2026-11-26)
 
-> **Tạm dừng tới sau GĐ4** (owner chốt 2026-11-27). M1–M3 đã xong; M3e, M4, M5 chờ.
+> GĐ4 DoD đạt (2026-11-30). M1–M3 + M3e + M5 đã xong; chỉ M4 chờ owner duyệt.
 
 > Không phải giai đoạn mới. SDDA lấy mục thấp nhất chưa xong ở đây **chỉ khi** mọi
 > mục còn lại của giai đoạn hiện tại bị chặn (môi trường hoặc chờ owner); hiện GĐ4
@@ -900,6 +902,9 @@
       chữ ký hoặc chữ ký sai đều fail-closed; (3) giới hạn tổng dung lượng/số entry khi giải
       nén (chống tar/gzip bomb làm đầy disk); (4) README nhắc lại manifest §3: template
       kéo về vẫn chỉ dành cho workload **tin cậy** cho tới khi GĐ4 xong.
+   → **Xong 2026-11-30 Phiên 49 (#258, PR #259)**: ed25519 signing (`push --sign-key`,
+     `pull --trust-key`, `keygen --out`), sha256 pin (`pull --sha256`), Go stdlib
+     crypto/ed25519 zero-dep. Fail-closed trên chữ ký thiếu/sai. Tests cập nhật.
 4. **M4 — Lớp cluster nhiều VPS** (mục tiêu owner 2026-11-17).
    a. **Chỉ tài liệu thiết kế, chờ owner duyệt trước khi code**: công cụ riêng (tên
       đề xuất), danh sách node + token, kết nối node qua SSH tunnel/WireGuard (`minictd`
@@ -913,6 +918,9 @@
 5. **M5 — Ví dụ triển khai VPS** trong `examples/`: Ansible playbook cài `minictd`
    (systemd `--user` + lingering) và GitHub Action gọi API qua SSH tunnel để deploy
    `stack.yaml`. Không viết nền tảng deploy riêng.
+   → **Xong 2026-11-30 Phiên 49 (#260, PR #261)**: examples/05-vps-deploy/ — Ansible
+     playbook (build+rootfs+systemd --user+lingering+token+verify), GitHub Action
+     (SSH tunnel+stack up+ps+cleanup), stack.json ví dụ (web+worker+depends_on+ready).
 
 ## Hướng xa (chưa thuộc giai đoạn nào, chưa duyệt)
 
