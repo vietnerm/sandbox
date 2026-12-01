@@ -1,7 +1,18 @@
 # Design: M9M Workflow Scheduler Integration
 
+> **CẬP NHẬT 2026-12-01 (Phiên 52):** hướng **built-in scheduler** đã được chọn
+> thay thế cho M9M-riêng. Commit `9788a6b` (issue #269 v2) đặt scheduler vào
+> chính daemon (`minictd/internal/server/scheduler.go`) — Go stdlib, cron
+> 5-field, không process ngoài, không `--m9m-url`. Console UI
+> (`console/src/components/platform/views/schedules.tsx`) đã được sync với
+> backend (Phiên 52): action run/stop/remove/stack_up, toggle enable
+> (PATCH), run-now (POST /run), `last_error`/`run_count`. Phần design M9M-riêng
+> dưới đây được giữ làm **lịch sử thiết kế** — không còn là hướng triển khai.
+> Nếu sau cần scheduler workflow phức tạp (multi-step, dependency graph) mà
+> built-in 5-field không đủ, quay lại design này.
+
 > **Ngày:** 2026-12-01
-> **Loại:** Thiết kế (chờ owner duyệt trước khi code)
+> **Loại:** Thiết kế (lịch sử — built-in scheduler đã thay thế, xem banner trên)
 > **Tham chiếu:** [M9M README](https://github.com/neul-labs/m9m) · [Scheduling](https://docs.neullabs.com/m9m/scheduling/) · [Schedules API](https://docs.neullabs.com/m9m/api/schedules/)
 
 ## Mô tả

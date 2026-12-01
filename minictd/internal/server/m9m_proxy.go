@@ -117,3 +117,59 @@ func (s *Server) handleSchedulesDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "schedule not found")
 	}
 }
+
+// handleSchedulesUpdate applies a partial PATCH to a schedule (toggle
+// enabled, edit cron/action/target). The body is a Schedule; non-zero
+// fields overwrite, Enabled is always taken from the body (see Update).
+func (s *Server) handleSchedulesUpdate(w http.ResponseWriter, r *http.Request) {
+	if s.scheduler == nil {
+		writeErr(w, http.StatusNotFound, "scheduler not enabled")
+		return
+	}
+	id := r.PathValue("id")
+	var patch Schedule
+	if !decodeBody(w, r, &patch) {
+		return
+	}
+	updated, err := s.scheduler.Update(id, patch)
+	if err != nil {
+		// Distinguish not-found from validation errors.
+		if strings.Contains(err.Error(), "not found") {
+			writeErr(w, http.StatusNotFound, err.Error())
+		} else {
+			writeErr(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// handleSchedulesTrigger fires a schedule immediately (run-now), ignoring
+// cron and Enabled. Returns 200 with the updated schedule on success, or
+// 500 with the action error (the schedule's LastError is also recorded).
+func (s *Server) handleSchedulesTrigger(w http.ResponseWriter, r *http.Request) {
+	if s.scheduler == nil {
+		writeErr(w, http.StatusNotFound, "scheduler not enabled")
+		return
+	}
+	id := r.PathValue("id")
+	err := s.scheduler.Trigger(id)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			writeErr(w, http.StatusNotFound, err.Error())
+			return
+		}
+		// Action ran but failed — report it, but the schedule metadata
+		// (LastError/RunCount) is already recorded by Trigger.
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// Return the updated schedule so the UI sees fresh LastRun/RunCount.
+	for _, sc := range s.scheduler.List() {
+		if sc.ID == id {
+			writeJSON(w, http.StatusOK, sc)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "fired"})
+}
