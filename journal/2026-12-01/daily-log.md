@@ -77,7 +77,18 @@ Escape test : go test ./... PASS toàn minictd; check-docs PASS
 Host        : unchanged (không listener/ns mới)
 Perf        : scheduler chỉ gọi Store API — cold/rss/disk không đổi
 Daily-log   : journal/2026-12-01/daily-log.md
-Ngày mai    : chờ CI xanh → SCR + SIA → squash merge; wire stack_up vào
-              `sandbox stack up` (cmd/sandbox/stack.go) là follow-up.
-Trạng thái  : DAY PARTIAL — code xong + push + PR mở, chờ CI/SCR/SIA/merge
+## Phiên 52b — merge (close-out)
+- CI @ `64088cb`: 8/8 check-runs `success` (build-test, console, kvm, perf, scan).
+- SCR RETEST comment đăng (PR #274): local retest PASS + CI xanh thật + 2 mutant caught.
+- SIA AUDIT comment đăng: verdict `audit:pass`, 4 low (docs/follow-up, không chặn).
+- PR #274 draft → ready (GraphQL `markPullRequestReadyForReview`).
+- Squash merge: `ee77917` (match-head `64088cb5925d5bbd06951dcba9dd4124208e7b61`).
+- Issue #273 auto-close (state=closed, reason=completed, 2026-12-01T04:12:24Z).
+- Branch `feat/scheduler-ui-sync` deleted (HTTP 204).
+- Remote chỉ còn `main`. Local main synced `ee77917`.
+
+Ngày mai    : wire `stack_up` action vào `sandbox stack up` (cmd/sandbox/stack.go)
+              — hiện fireAction trả "not yet implemented" (UI vẫn cho tạo schedule
+              stack_up, recordRun ghi error). Follow-up tự nhiên sau PR #274.
+Trạng thái  : DAY PASS — PR #274 merged `ee77917`, #273 auto-closed, branch deleted
 ================================
