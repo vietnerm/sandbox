@@ -1,0 +1,36 @@
+=== go test ./internal/server/ (scheduler) ===
+=== RUN   TestCronValid
+--- PASS: TestCronValid (0.00s)
+=== RUN   TestCronMatch
+--- PASS: TestCronMatch (0.00s)
+=== RUN   TestSchedulerCreateListDelete
+--- PASS: TestSchedulerCreateListDelete (0.00s)
+=== RUN   TestSchedulerCreateInvalidCron
+--- PASS: TestSchedulerCreateInvalidCron (0.00s)
+=== RUN   TestSchedulerUpdateToggle
+--- PASS: TestSchedulerUpdateToggle (0.00s)
+=== RUN   TestSchedulerUpdateInvalidCron
+--- PASS: TestSchedulerUpdateInvalidCron (0.00s)
+=== RUN   TestSchedulerUpdateNotFound
+--- PASS: TestSchedulerUpdateNotFound (0.00s)
+=== RUN   TestSchedulerTriggerNotFound
+--- PASS: TestSchedulerTriggerNotFound (0.00s)
+=== RUN   TestSchedulerTriggerStackUp
+scheduler: weekly-deploy failed: stack_up stack.json: not yet implemented in daemon
+--- PASS: TestSchedulerTriggerStackUp (0.00s)
+=== RUN   TestSchedulerTriggerRunMissingFields
+scheduler: bad-run failed: run schedule "bad-run": image and sandbox_name required
+--- PASS: TestSchedulerTriggerRunMissingFields (0.00s)
+PASS
+ok  	github.com/vietnerm/sandbox/minictd/internal/server	0.008s
+
+=== go build ./... ===
+warning: GOPATH set to GOROOT (/home/z/go) has no effect
+build OK
+
+=== go vet ./... ===
+warning: GOPATH set to GOROOT (/home/z/go) has no effect
+vet OK
+
+=== gofmt -l ===
+(end)

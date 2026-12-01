@@ -8,6 +8,10 @@
 // "remove", or "stack_up" (deploy stack.json). The scheduler calls the
 // Store methods directly — no HTTP roundtrip.
 //
+// CRUD: Create / Update (PATCH, partial) / Delete / Trigger (run-now).
+// Every fire — cron-driven or manual Trigger — records LastRun, NextRun,
+// LastError ("" on success) and bumps RunCount via recordRun.
+//
 // Cron format: 5 fields (minute hour day month weekday), each can be
 // "*", a number, "*/N", or comma-separated values. Go stdlib only.
 
@@ -50,10 +54,17 @@ type Schedule struct {
 	Name_ string   `json:"sandbox_name,omitempty"` // target sandbox name
 	// For action=stack_up: path to stack.json
 	StackFile string `json:"stack_file,omitempty"`
+	// Optional RunSpec carry-overs for action=run:
+	//   Backend — "" | "minict" (default container) | "firecracker" (GĐ4 microVM).
+	//   Network — "" | "none" | "egress" (#221/D88).
+	Backend string `json:"backend,omitempty"`
+	Network string `json:"network,omitempty"`
 
-	LastRun string `json:"last_run,omitempty"`
-	NextRun string `json:"next_run,omitempty"`
-	Created string `json:"created,omitempty"`
+	LastRun   string `json:"last_run,omitempty"`
+	NextRun   string `json:"next_run,omitempty"`
+	LastError string `json:"last_error,omitempty"` // "" = last run OK; error text otherwise
+	RunCount  int    `json:"run_count,omitempty"`
+	Created   string `json:"created,omitempty"`
 }
 
 // ScheduleFile is the on-disk format.
@@ -154,6 +165,84 @@ func (sc *Scheduler) Delete(id string) bool {
 	return false
 }
 
+// Update applies a partial patch to a schedule.
+//
+// Non-zero string fields in the patch overwrite the stored value; Enabled
+// is ALWAYS taken from the patch (so toggling false works — a plain bool
+// zero value would otherwise be ambiguous). Clearing a field to "" is not
+// supported via PATCH in v1 (delete + recreate instead). Cron is
+// re-validated and NextRun recomputed when changed.
+func (sc *Scheduler) Update(id string, patch Schedule) (Schedule, error) {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	for i := range sc.schedules {
+		s := &sc.schedules[i]
+		if s.ID != id {
+			continue
+		}
+		if patch.Name != "" {
+			s.Name = patch.Name
+		}
+		if patch.Cron != "" {
+			if !cronValid(patch.Cron) {
+				return *s, fmt.Errorf("invalid cron expression: %q", patch.Cron)
+			}
+			s.Cron = patch.Cron
+		}
+		if patch.Action != "" {
+			s.Action = patch.Action
+		}
+		if patch.Image != "" {
+			s.Image = patch.Image
+		}
+		if patch.Cmd != nil {
+			s.Cmd = patch.Cmd
+		}
+		if patch.Name_ != "" {
+			s.Name_ = patch.Name_
+		}
+		if patch.StackFile != "" {
+			s.StackFile = patch.StackFile
+		}
+		if patch.Backend != "" {
+			s.Backend = patch.Backend
+		}
+		if patch.Network != "" {
+			s.Network = patch.Network
+		}
+		s.Enabled = patch.Enabled
+		s.NextRun = nextCronTime(s.Cron, time.Now()).UTC().Format(time.RFC3339)
+		sc.save()
+		return *s, nil
+	}
+	return Schedule{}, fmt.Errorf("schedule %q not found", id)
+}
+
+// Trigger fires a schedule's action immediately, regardless of cron or
+// Enabled state (manual run-now). Records the outcome via recordRun.
+// Returns the action error (nil on success); a not-found schedule is an
+// error before any action is attempted.
+func (sc *Scheduler) Trigger(id string) error {
+	sc.mu.Lock()
+	var target *Schedule
+	for i := range sc.schedules {
+		if sc.schedules[i].ID == id {
+			target = &sc.schedules[i]
+			break
+		}
+	}
+	if target == nil {
+		sc.mu.Unlock()
+		return fmt.Errorf("schedule %q not found", id)
+	}
+	snap := *target
+	sc.mu.Unlock()
+
+	err := sc.fireAction(snap)
+	sc.recordRun(id, time.Now(), err)
+	return err
+}
+
 // Start launches the ticker goroutine. Call once at daemon boot.
 func (sc *Scheduler) Start() {
 	go func() {
@@ -176,6 +265,11 @@ func (sc *Scheduler) Stop() {
 }
 
 // tick checks all schedules and fires matching ones.
+//
+// Metadata (LastRun/NextRun/LastError/RunCount) is recorded AFTER the
+// action completes via recordRun, so a failed fire still bumps RunCount
+// and surfaces LastError to the UI/API. The in-lock pass only collects
+// candidates; firing + recording happen unlocked.
 func (sc *Scheduler) tick(now time.Time) {
 	sc.mu.Lock()
 	fired := []Schedule{}
@@ -186,48 +280,82 @@ func (sc *Scheduler) tick(now time.Time) {
 		}
 		if cronMatch(s.Cron, now) {
 			fired = append(fired, *s)
-			s.LastRun = now.UTC().Format(time.RFC3339)
-			s.NextRun = nextCronTime(s.Cron, now.Add(time.Minute)).UTC().Format(time.RFC3339)
 		}
-	}
-	if len(fired) > 0 {
-		sc.save()
 	}
 	sc.mu.Unlock()
 
-	// Fire actions outside the lock to avoid blocking.
+	// Fire actions outside the lock; record outcome + NextRun.
 	for _, s := range fired {
-		sc.fireAction(s)
+		err := sc.fireAction(s)
+		sc.recordRun(s.ID, now, err)
 	}
 }
 
+// recordRun updates LastRun/NextRun/LastError/RunCount for one schedule
+// and persists. Called by tick (cron fire) and Trigger (manual run-now).
+func (sc *Scheduler) recordRun(id string, now time.Time, runErr error) {
+	sc.mu.Lock()
+	for i := range sc.schedules {
+		s := &sc.schedules[i]
+		if s.ID != id {
+			continue
+		}
+		s.LastRun = now.UTC().Format(time.RFC3339)
+		s.NextRun = nextCronTime(s.Cron, now.Add(time.Minute)).UTC().Format(time.RFC3339)
+		s.RunCount++
+		if runErr != nil {
+			s.LastError = runErr.Error()
+			fmt.Fprintf(os.Stderr, "scheduler: %s failed: %v\n", s.Name, runErr)
+		} else {
+			s.LastError = ""
+		}
+		break
+	}
+	sc.mu.Unlock()
+	sc.save()
+}
+
 // fireAction executes the schedule's action by calling Store methods.
-func (sc *Scheduler) fireAction(s Schedule) {
+// It returns the action error (nil on success) so the caller (tick or
+// Trigger) can record LastError / bump RunCount via recordRun. It does
+// NOT touch schedule metadata or persist — that is recordRun's job.
+func (sc *Scheduler) fireAction(s Schedule) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	switch s.Action {
 	case ActionRun:
 		if s.Image == "" || s.Name_ == "" {
-			return
+			return fmt.Errorf("run schedule %q: image and sandbox_name required", s.Name)
 		}
-		// Stop + remove if exists, then run fresh.
-		sc.server.store.Stop(ctx, s.Name_, 5)
-		sc.server.store.Remove(ctx, s.Name_)
+		// Stop + remove if exists, then run fresh. These best-effort
+		// cleanups are not fatal: a missing sandbox is the common case.
+		_ = sc.server.store.Stop(ctx, s.Name_, 5)
+		_ = sc.server.store.Remove(ctx, s.Name_)
 		spec := contract.RunSpec{
-			Name:  s.Name_,
-			Image: s.Image,
-			Cmd:   s.Cmd,
+			Name:    s.Name_,
+			Image:   s.Image,
+			Cmd:     s.Cmd,
+			Backend: s.Backend,
+			Network: s.Network,
 		}
-		_, err := sc.server.store.Run(ctx, spec)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "scheduler: run %s failed: %v\n", s.Name, err)
+		if _, err := sc.server.store.Run(ctx, spec); err != nil {
+			return fmt.Errorf("run %s: %w", s.Name, err)
 		}
+		return nil
 	case ActionStop:
-		sc.server.store.Stop(ctx, s.Name_, 10)
+		if err := sc.server.store.Stop(ctx, s.Name_, 10); err != nil {
+			return fmt.Errorf("stop %s: %w", s.Name_, err)
+		}
+		return nil
 	case ActionRemove:
-		sc.server.store.Remove(ctx, s.Name_)
+		if err := sc.server.store.Remove(ctx, s.Name_); err != nil {
+			return fmt.Errorf("remove %s: %w", s.Name_, err)
+		}
+		return nil
 	case ActionStackUp:
-		fmt.Fprintf(os.Stderr, "scheduler: stack_up %s (not yet implemented in daemon)\n", s.StackFile)
+		return fmt.Errorf("stack_up %s: not yet implemented in daemon", s.StackFile)
+	default:
+		return fmt.Errorf("unknown action %q", s.Action)
 	}
 }
 

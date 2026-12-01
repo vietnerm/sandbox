@@ -132,6 +132,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/schedules", s.handleSchedulesCreate)
 	mux.HandleFunc("GET /v1/schedules/health", s.handleSchedulesHealth)
 	mux.HandleFunc("GET /v1/schedules/{id}", s.handleSchedulesGet)
+	mux.HandleFunc("PATCH /v1/schedules/{id}", s.handleSchedulesUpdate)
+	mux.HandleFunc("POST /v1/schedules/{id}/run", s.handleSchedulesTrigger)
 	mux.HandleFunc("DELETE /v1/schedules/{id}", s.handleSchedulesDelete)
 	mux.HandleFunc("GET /registry/", s.handleRegistryStatic)                   // issue #252: serve static registry files (no auth)
 	mux.HandleFunc("POST /v1/templates/{name}/remove", s.handleRemoveTemplate) // GĐ3 mục 1
