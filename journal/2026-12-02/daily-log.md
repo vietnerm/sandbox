@@ -60,3 +60,49 @@ Ngày mai    : #279 flake root-cause (cần CI log case tên — test_minictd.sh
               observability); M4 cluster + GĐ5 Appliance OS chờ owner duyệt.
 Trạng thái  : DAY PASS — PR #281 merged `24f696e`, #280 auto-closed, branch deleted
 ================================
+
+# Phiên 55 — SDDA — #279 flake observability (run_case marker + MDOBS)
+
+## Sync
+- Env reset giữa lượt → re-clone main `2f6ff4c` (Phiên 54 kết) + tải Go 1.23.4.
+  Cùng ngày 2026-12-02 → append "Phiên 55" vào daily-log này.
+- 0 PR mở; 2 issue mở: #8 (CVE p2), #279 (flake p3 needs-repro — em mở Phiên 53).
+- Việc kế tiếp (#279): flake root-cause cần bắt case tên khi CI flake → cải thiện
+  `run_case` observability.
+
+## Issue xử lý
+- #279 (p3 needs-repro) — `fix/279-flake-observability` — D92.
+
+## Development
+- Nhánh: `fix/279-flake-observability`
+- **`run_case`** (tests/test_minictd.sh): +progress marker `printf 'running
+  %s: %s\n' "$id" "$desc" >&2` TRƯỚC khi case chạy (bắt hang — case thủ phạm
+  là dòng cuối trong CI log). FAIL output `head -4`→`head -8` (thêm context).
+- **MDOBS** (case mới, meta-test): verify marker emit; inner run_case trong
+  subshell → counter không leak. Guard regression: bỏ marker → MDOBS đỏ.
+- Audit flaky pattern: `curl -s` đa phần dùng `-m + -w http_code` (đúng);
+  MD14 poll 23s generous. Không tìm candidate rõ → marker là việc giá trị
+  cao nhất không cần reproduction.
+
+## Validation
+- Standalone verify: marker in trước mỗi case; MDOBS PASS (PASS=1 FAIL=0,
+  inner subshell counter không leak).
+- `bash -n tests/test_minictd.sh` syntax OK.
+- `tools/check-docs.sh` PASS (D1–D4).
+- Evidence: `journal/2026-12-02/evidence/flake-observability.txt`.
+
+## CVE Check
+- Test-infra (bash), không chạm namespace/syscall. CI cve-daily chạy trước merge.
+
+=== SDDA REPORT — 2026-12-02 (Phiên 55) ===
+Issue xử lý : #279 — flake observability (run_case marker + MDOBS)
+PR mở       : #(mới mở) fix/279-flake-observability — CI: chờ run
+CVE check   : 0 CVE mới (test-infra, không ns/syscall)
+Escape test : bash -n + standalone verify PASS; check-docs PASS
+Host        : unchanged
+Perf        : test-infra only — binary/rss không đổi
+Daily-log   : journal/2026-12-02/daily-log.md (Phiên 55)
+Ngày mai    : chờ CI xanh → merge; lần flake kế tiếp CI log sẽ có "running
+              MD<n>" cuối → bắt root cause #279 thật. M4/GĐ5 chờ owner.
+Trạng thái  : DAY PARTIAL — code xong, push + PR mở, chờ CI/SCR/SIA/merge
+================================

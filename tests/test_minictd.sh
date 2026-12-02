@@ -185,6 +185,10 @@ PASS=0; FAIL=0; SKIPPED=0
 run_case() { # <id> <desc> <expect: pass|fail|skip> <cmd...>
     local id="$1" desc="$2" expect="$3"; shift 3
     local out rc verdict
+    # Progress marker (issue #279): print the case id+desc to stderr BEFORE
+    # the case runs, so a hang/flake leaves the culprit as the last line in
+    # the CI log. The verdict line below goes to stdout; CI interleaves both.
+    printf 'running %s: %s\n' "$id" "$desc" >&2
     out="$("$@" 2>&1)"; rc=$?
     case "$expect" in
         pass) [[ $rc -eq 0 ]] && verdict=PASS || verdict=FAIL ;;
@@ -195,7 +199,9 @@ run_case() { # <id> <desc> <expect: pass|fail|skip> <cmd...>
     esac
     printf '%-5s %-60s %s\n' "$id" "$desc" "$verdict"
     case "$verdict" in
-        FAIL*) echo "      output: $(echo "$out" | head -4 | tr '\n' ' ')"; FAIL=$((FAIL+1)) ;;
+                # head -8 (was -4, issue #279): more context around a flake so the
+        # CI log carries enough to root-cause without a re-run.
+        FAIL*) echo "      output: $(echo "$out" | head -8 | tr '\n' ' ')"; FAIL=$((FAIL+1)) ;;
         SKIP)  echo "      (env-blocked: see case)"; SKIPPED=$((SKIPPED+1)) ;;
         *)     PASS=$((PASS+1)) ;;
     esac
@@ -2774,6 +2780,21 @@ run_case MD75 "#221/D88 network egress (env-gated): default route + DNS baked + 
 
 
 run_case XSS  "D71 gd3-ui: console source no dangerouslySetInnerHTML/innerHTML" pass md55b_xss
+
+# ---------- observability self-test (issue #279) ----------
+mdobs() {
+    # Verify run_case emits a "running <id>:" progress marker to stderr
+    # before the case runs. The inner run_case runs in a command-substitution
+    # subshell, so its PASS/FAIL counter bumps do NOT leak into the outer
+    # tally. Guards the marker added for #279 (flake root-cause: a hung case
+    # must leave its id as the last line in the CI log).
+    local out
+    out="$(run_case MOBS_INNER "inner self-test" pass true 2>&1)"
+    echo "$out" | grep -q '^running MOBS_INNER:' || { echo "no progress marker on stderr"; return 1; }
+    echo "$out" | grep -q 'MOBS_INNER' || { echo "no verdict line"; return 1; }
+    return 0
+}
+run_case MDOBS "run_case progress marker emitted (flake observability #279)" pass mdobs
 
 echo "=== summary: PASS=$PASS SKIP=$SKIPPED FAIL=$FAIL ==="
 if [[ $FAIL -ne 0 ]]; then
