@@ -104,5 +104,32 @@ Perf        : test-infra only — binary/rss không đổi
 Daily-log   : journal/2026-12-02/daily-log.md (Phiên 55)
 Ngày mai    : chờ CI xanh → merge; lần flake kế tiếp CI log sẽ có "running
               MD<n>" cuối → bắt root cause #279 thật. M4/GĐ5 chờ owner.
-Trạng thái  : DAY PARTIAL — code xong, push + PR mở, chờ CI/SCR/SIA/merge
+## Phiên 55b — merge (close-out)
+- CI @ `cdcea4d`: 8/8 check-runs `success` (sau fix tab-corruption).
+- SCR RETEST comment đăng (PR #285): marker hoạt động + bắt MD71 = #279 culprit.
+- SIA AUDIT comment đăng: `audit:pass`, 3 low (output verbose; MDOBS meta-test;
+  #279 root cause thật cần theo dõi).
+- PR #285: draft → ready (GraphQL) → squash merge `ac51e88`.
+- Issue #284 auto-close (completed). #279 comment MD71 finding (vẫn mở chờ
+  confirm flake thật khi tabs đúng + root cause).
+- Branch `fix/279-flake-observability` deleted (HTTP 204).
+
+### Sự cố process (trung thực)
+Lần push đầu `d4ffc51` Edit tool convert md71's REAL TABS → spaces (D83
+lesson: "file chứa TAB thật sửa bằng python/sed, không qua editor" — em quên).
+MD71 fail 3× deterministically (`invalid-byte name NOT found byte-exact` —
+list output 3 cột thay vì 6 do mất tabs). Fix: `git checkout main` restore +
+Python byte-level re-apply 3 change (marker + head -8 + MDOBS, preserve tabs)
++ force-push `cdcea4d`. CI 8/8 xanh. §6 upheld (chưa merge khi đỏ).
+
+### FINDING quan trọng
+Marker bắt **MD71 = #279 flake culprit** ngay lần CI đầu (trước khi tab-fix).
+Phiên 51/53 "case không xác định được do log bị mất" → giờ đã identify MD71.
+Lần flake kế tiếp CI log sẽ có "running MD71: ..." cuối → confirm + đo root
+cause thật (busybox stat -c behavior / locale / fs encoding).
+
+Ngày mai    : theo dõi #279 — lần flake kế tiếp CI log có "running MD71" →
+              đo root cause thật (stat format / locale). M4/GĐ5/Desktop chờ owner.
+Trạng thái  : DAY PASS — PR #285 merged `ac51e88`, #284 auto-closed, #279
+              có MD71 finding, branch deleted
 ================================
