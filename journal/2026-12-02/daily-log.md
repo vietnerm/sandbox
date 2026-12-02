@@ -47,6 +47,16 @@ Escape test : go test ./... PASS toàn minictd; check-docs PASS
 Host        : unchanged
 Perf        : docs + test only — binary/rss không đổi
 Daily-log   : journal/2026-12-02/daily-log.md
-Ngày mai    : #279 flake root-cause (cần CI log case tên); M4/GĐ5 chờ owner.
-Trạng thái  : DAY PARTIAL — code xong, push + PR mở, chờ CI/SCR/SIA/merge
+## Phiên 54b — merge (close-out)
+- CI @ `e3b4d23`: 8/8 check-runs `success`.
+- SCR RETEST comment đăng (PR #281): 2 HTTP test + full suite PASS; docs khớp code.
+- SIA AUDIT comment đăng: `audit:pass`, 2 low (HTTP trigger chỉ stack_up path; JSON ví dụ placeholder).
+- PR #281: draft → ready (GraphQL) → squash merge `24f696e`.
+- Issue #280 auto-close (completed, 2026-12-02T02:09:12Z).
+- Branch `docs/scheduler-api` deleted (HTTP 204).
+- Remote chỉ còn `main` + owner KEEP. Local main synced `24f696e`.
+
+Ngày mai    : #279 flake root-cause (cần CI log case tên — test_minictd.sh
+              observability); M4 cluster + GĐ5 Appliance OS chờ owner duyệt.
+Trạng thái  : DAY PASS — PR #281 merged `24f696e`, #280 auto-closed, branch deleted
 ================================
