@@ -1,0 +1,21 @@
+=== go test ./internal/server/ -run TestSchedulesHTTP ===
+=== RUN   TestSchedulesHTTPHandlers
+--- PASS: TestSchedulesHTTPHandlers (0.00s)
+=== RUN   TestSchedulesHTTPSchedulerDisabled
+--- PASS: TestSchedulesHTTPSchedulerDisabled (0.00s)
+PASS
+ok  	github.com/vietnerm/sandbox/minictd/internal/server	(cached)
+
+=== go build ./... ===
+warning: GOPATH set to GOROOT (/home/z/go) has no effect
+build OK
+
+=== go vet ./... ===
+warning: GOPATH set to GOROOT (/home/z/go) has no effect
+vet OK
+
+=== gofmt -l ===
+(end)
+
+=== check-docs ===
+check-docs: PASS (D1–D4)

@@ -24,6 +24,13 @@ Auth: `Authorization: Bearer <token>` — **mandatory** (token from `$MINICTD_TO
 | — | Wake (extra, G3 #97) | `POST /v1/sandboxes/{name}/wake` | — | `200 {"ports":{"8125":true}}` per-port TCP-ready over 127.0.0.1 · 404 · **409 not running** |
 | — | ListTemplates (GĐ3) | `GET /v1/templates` | — | `200 {"templates":[{"name","image":"template:<n>","size_bytes","created_at"}]}` |
 | — | ListBackups (GĐ3) | `GET /v1/backups` | — | `200 {"backups":[{"name","image":"backup:<n>","size_bytes","created_at"}]}` |
+| — | ListSchedules (built-in cron) | `GET /v1/schedules` | — | `200 {"schedules":[Schedule]}` |
+| — | CreateSchedule | `POST /v1/schedules` | `Schedule` | `200 Schedule` · 400 invalid cron |
+| — | ScheduleHealth | `GET /v1/schedules/health` | — | `200 {"status":"running","schedules":N}` · `{"status":"disabled"}` |
+| — | GetSchedule | `GET /v1/schedules/{id}` | — | `200 Schedule` · 404 |
+| — | UpdateSchedule (PATCH) | `PATCH /v1/schedules/{id}` | `Schedule` (partial) | `200 Schedule` · 404 · 400 invalid cron |
+| — | TriggerSchedule (run-now) | `POST /v1/schedules/{id}/run` | — | `200 Schedule` (fired) · 404 · 500 action failed |
+| — | DeleteSchedule | `DELETE /v1/schedules/{id}` | — | `204` · 404 |
 
 ## Web console (`--ui-dir`, GĐ3)
 
@@ -89,6 +96,89 @@ file-provider route per running instance
 multi-port D24 → `s-<name>-p<port>`), removed on Stop/Remove and rebuilt
 at daemon boot / reconcile (fail-soft: errors never fail the instance op;
 operator files without the `sandbox-` prefix are never touched).
+
+## Schedules (built-in cron scheduler, Phiên 52–53)
+
+`minictd` ships a **built-in cron scheduler** — no external process, no
+`--m9m-url`. Schedules are stored in `<state-dir>/schedules.json`; a
+goroutine ticks every minute and fires matching ones via the Store API
+directly (no HTTP roundtrip). Each fire — cron-driven or manual
+`POST /run` — records `last_run`, recomputes `next_run`, sets `last_error`
+("" on success) and bumps `run_count`.
+
+### Schedule (JSON)
+
+```json
+{
+  "id": "sched-...",
+  "name": "hourly-task",
+  "cron": "0 * * * *",
+  "enabled": true,
+  "action": "run",
+  "image": "base",
+  "cmd": ["/bin/sh","-c","echo hi"],
+  "sandbox_name": "hourly-task",
+  "stack_file": "/path/stack.json",
+  "backend": "",
+  "network": "",
+  "last_run": "2026-12-01T...",
+  "next_run": "2026-12-01T...",
+  "last_error": "",
+  "run_count": 3,
+  "created": "2026-12-01T..."
+}
+```
+
+Field notes:
+- `cron` — 5-field: `min hour day month weekday`.
+- `action` — `run` | `stop` | `remove` | `stack_up`.
+- `image`, `cmd`, `sandbox_name` — for `action=run` (image + sandbox_name
+  required; cmd optional).
+- `sandbox_name` — for `action=stop|remove` (required).
+- `stack_file` — for `action=stack_up` (required; path to a stack.json).
+- `backend` (action=run, optional) — `""` | `minict` (default container) |
+  `firecracker` (GĐ4 microVM).
+- `network` (action=run, optional) — `""` | `none` | `egress` (#221).
+- `last_run`/`next_run`/`last_error`/`run_count` — status, set by the
+  scheduler after every fire; read-only on `POST`/`PATCH`.
+
+### Actions
+
+- **run**: stop + remove an existing `<sandbox_name>`, then `Run(image, cmd,
+  backend, network)` fresh. Recreate semantics — no concurrent runs of the
+  same sandbox.
+- **stop**: `Stop(sandbox_name, 10)`.
+- **remove**: `Remove(sandbox_name)`.
+- **stack_up**: `stack.Parse(stack_file)` + `stack.Up` — deploy a stack.json
+  (services in `depends_on` order with readiness checks + rollback cleanup
+  on failure, D90). Instance names are prefixed `<stack-name>-`.
+
+### PATCH semantics
+
+Non-zero string fields overwrite the stored value; `enabled` is ALWAYS
+taken from the body (so toggling `false` works — a plain bool zero value
+would otherwise be ambiguous). Clearing a field to `""` is not supported via
+PATCH in v1 (delete + recreate). `cron` is re-validated and `next_run`
+recomputed on change.
+
+### cron format
+
+5-field Vixie subset (Go stdlib only): each field is `*`, a number, `*/N`,
+or a comma-separated list. No ranges (`1-5`), no named aliases (`@hourly`).
+
+### curl
+
+```bash
+curl -s localhost:7601/v1/schedules
+curl -s -X POST localhost:7601/v1/schedules -d '{
+  "name":"hourly-task","cron":"0 * * * *","enabled":true,
+  "action":"run","image":"base","sandbox_name":"hourly-task",
+  "cmd":["/bin/sh","-c","echo done"]
+}'
+curl -s -X PATCH localhost:7601/v1/schedules/sched-123 -d '{"enabled":false}'
+curl -s -X POST localhost:7601/v1/schedules/sched-123/run
+curl -s -X DELETE localhost:7601/v1/schedules/sched-123
+```
 
 ## curl examples
 
