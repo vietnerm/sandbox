@@ -214,3 +214,84 @@ Trạng thái  : DAY PASS — 0 PR backlog, research nợ 6 ngày đã trả, wa
 - #279: mỗi phiên kiểm run `ci` mới trên main — flake kế tiếp sẽ lộ marker
   `running MD71` ở cuối log → đo root cause thật.
 - #8: monitor vendor al8 advisory cho 4 CVE 68169/68181/68184/68190.
+
+## Phiên 58 — Orchestrator (PROMPT.MD §11)
+
+> Bắt đầu từ main `6abc318` (Phiên 57 close-out). `date -u +%F` lúc bắt đầu =
+> 2026-12-08 (16:31 UTC) → cùng thư mục journal ngày 08, mục Phiên mới theo §10.
+
+### Pha A — Đồng bộ + kế hoạch nhánh
+
+- Sync (§1 Bước 1): main ff-only tới `6abc318`; 0 PR mở; 3 issue mở (không đổi:
+  #8 p2, #279 p3, #294 p2 — #294 vẫn chờ owner quyết A/B/C); CI main @ `6abc318`
+  success (ci + unicode-guard 09:53 UTC).
+- SBG `MODE=plan` → `journal/2026-12-08/branch/plan.md` (mục Phiên 58): remote chỉ
+  còn `main` + owner KEEP. Không halt.
+
+### Pha B/C — PR đang mở
+
+- Không có PR mở nào → không có việc B1–B4, không gộp.
+
+### Pha D — Việc mới trong ngày
+
+## Issue xử lý
+- #294 — chờ owner quyết (giữ nguyên).
+- #279 — monitor: kể từ merge PR #285, main chỉ có 1 run `ci` mới (@ `6abc318`,
+  09:53 UTC, success) → **vẫn chưa có flake kế tiếp** để đo root cause.
+- #8 — monitor (Bước 6 đã chạy, xem dưới).
+
+## Research (Bước 4)
+- Chủ đề: **TTL per-sandbox** — hoàn thiện bộ 3 anti-abuse (Phiên 56 quota, 57
+  băng thông, 58 TTL), tiếp tục chuẩn bị cho quyết định owner #294 hướng B.
+  2 nguồn thật (đã fetch):
+  1. firejail-profile(5) — chỉ thị `timeout hh:mm:ss`: supervisor (tiến trình cha)
+     kill sandbox khi hết hạn; tenant không thể hủy đồng hồ.
+  2. systemd.service RuntimeMaxSec= — trần wall-clock, hết hạn → terminate +
+     failure state; EXTEND_TIMEOUT_USEC cho Type=notify; không áp dụng oneshot.
+- Áp dụng minict: RunSpec `ttl_sec` additive (unset = infinity); reaper của minictd
+  SIGTERM → grace → SIGKILL, status `ttl_expired`; timer sống trong daemon ngoài
+  netns/userns. Chi tiết: `journal/2026-12-08/research.md` mục Phiên 58.
+- Không phát hiện rủi ro bảo mật mới → không mở issue security.
+
+## Development
+- Không code runtime/control-plane (owner-gated — #294 chờ owner). Thay đổi:
+  `journal/2026-12-08/**` + 1 dòng ledger.
+- Perf: N/A — không đụng runtime.
+
+## CVE Check (Bước 6)
+- Kernel: `5.10.134-013.15.kangaroo.al8.x86_64` (dev), LTS đích 6.1/6.6/6.12.
+- `tools/cve-check.py`: EXIT=0, **0 CVE mới chưa track** (17 entry khớp watchlist)
+  — `journal/2026-12-08/cve/p58.md|.json`.
+- `tools/cve-kernel.py --discover-days 1 --watchlist docs/cve-watchlist.md`
+  (**truyền --watchlist — áp dụng ghi chú low #1 của SIA Phiên 57**): EXIT=0,
+  **0 dòng "NEW"** — 4 CVE của hôm nay được tool nhận diện đã track, không còn
+  báo nhầm — `journal/2026-12-08/cve/p58-kernel.md|.json`.
+- Ảnh hưởng sandbox: không với tới (triage giữ nguyên từ Phiên 56). Không ≥ 8.0
+  với tới sandbox → không mở p0 (luật issue #56); không merge-block (§6).
+
+## Validation "không bị nhiễm" (Bước 7)
+- `make test-escape`: **PASS — 10 suites, 0 FAIL** (152 PASS, 19 SKIP env-gated)
+  — `journal/2026-12-08/evidence/p58-escape.txt`.
+- `make test-web`: **PASS 9/9** — `journal/2026-12-08/evidence/p58-web.txt`.
+- `make test-minictd`: không chạy được trên máy dev (thiếu Go ≥ 1.23) — lấy từ CI
+  của đúng SHA `6abc318` (check-run `build-test` = success, run 09:53 UTC) —
+  nguồn ghi rõ theo PROMPT.MD B2.
+- Host baseline (`journal/2026-12-08/evidence/p58-host-baseline.txt`) so với
+  Phiên 57 (cùng ngày): passwd `21d5de2d…` / bash `223fe856…` / sudo `50d54256…`
+  — **tất cả không đổi** (sudo ổn định ở giá trị platform-rebuild đã giải trình);
+  shadow = permission denied (container dev, như mọi phiên).
+- Listener (`p58-listeners.txt`): đúng 6 port infra đã ghi từ Phiên 40 — không
+  listener lạ. → không mở p0, không dừng dev.
+
+## PR
+- PR duy nhất của phiên: `chore(ledger): Phiên 58 close-out` — draft → ready sau
+  khi CI xanh — journal/2026-12-08/** (plan/research/cve/evidence/daily-log mục
+  Phiên 58) + docs/branch-ledger.md.
+- Merge: có (squash, --match-head-commit, sau CI xanh; journal/docs-only →
+  G3/G4/G6 exempt theo SBG §3; G7 không đụng).
+
+## Kế hoạch phiên sau
+- #294: vẫn chờ owner — nếu quyết A/B/C thì làm theo roadmap mới; nếu không,
+  lặp chu trình bắt buộc (research + CVE + validation).
+- #279: mỗi phiên kiểm run `ci` mới — flake kế tiếp lộ marker `running MD71`.
+- #8: monitor vendor al8 advisory cho 4 CVE đã thêm watchlist Phiên 56.
