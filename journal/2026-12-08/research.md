@@ -109,3 +109,43 @@ issue `type:security` (PROMPT.MD Bước 4).
   Host-side tbf/police chạy được dưới uid daemon vì netns+veth thuộc userns của
   minictd — zero-root, không phá guardrail §0.
 - **Không phát hiện rủi ro bảo mật mới** → không mở issue security (Bước 4 luật).
+
+---
+
+# Phiên 58 — Research (Bước 4): TTL per-sandbox (mảnh cuối của bộ anti-abuse — chuẩn bị #294 hướng B)
+
+> Phiên 56: quota CPU/RAM/pids (cgroup v2 delegation); Phiên 57: băng thông (tbf/police).
+> Phiên 58 hoàn thiện mảnh thứ ba: **TTL — giới hạn thời gian sống của sandbox**.
+
+## Nguồn (2, đã fetch thật hôm nay)
+
+1. **firejail-profile(5)** (https://manpages.debian.org/testing/firejail/firejail-profile.5.en.html):
+   chỉ thị profile `timeout hh:mm:ss` — "Kill the sandbox automatically after the time
+   has elapsed". TTL được khai báo **trong profile của sandbox**, nhưng người thực thi
+   là tiến trình supervisor firejail (cha) — tenant bên trong không có quyền hủy
+   đồng hồ. (Trang man7 firejail(1) là bản cũ, không có mục này — đã đối chiếu.)
+2. **systemd.service — RuntimeMaxSec=** (https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html):
+   trần wall-clock cho service unit; hết hạn → service bị terminate và vào trạng thái
+   failure; mặc định "infinity"; service Type=notify có thể xin gia hạn qua
+   `EXTEND_TIMEOUT_USEC`; không áp dụng cho Type=oneshot.
+
+## Tóm tắt 5–10 dòng (vấn đề / giải pháp đã có / trade-off / áp dụng cho minict)
+
+- **Vấn đề**: TTL per-sandbox cho lớp anti-abuse (hướng B #294) — sandbox không được
+  chạy vô hạn, đồng hồ phải nằm **ngoài** tầm với của tenant (cùng threat model với
+  băng thông Phiên 57: silk-record lý do host-side).
+- **Giải pháp đã có**: (a) firejail — supervisor (tiến trình cha) giữ timer, hết hạn
+  tự kill sandbox, TTL khai trong profile; (b) systemd — RuntimeMaxSec trên unit,
+  hệ init tự giám sát, vào failure state khi hết hạn.
+- **Trade-off**: timer trong daemon (pattern firejail) = zero host-dependency, kiểm
+  soát đầy đủ, nhưng phải tự viết đúng (reaper loop của minictd đã có sẵn cho
+  stop/stack — tận dụng được); RuntimeMaxSec (pattern systemd) = logic đã được thử
+  thách nhiều năm nhưng cần user manager + 1 unit/sandbox (nặng hơn, thêm điều kiện
+  tiên quyết kiểu manifest §5 như cgroup delegation Phiên 56).
+- **Áp dụng cho minict**: RunSpec field additive `ttl_sec` (mặc định unset =
+  infinity, đúng kiểu D74); minictd reaper ghi deadline lúc start, hết hạn:
+  SIGTERM sandbox PID1 → grace (theo convention stop hiện có) → SIGKILL, status
+  instance chuyển `ttl_expired` trong Store. Tenant không thể hủy — timer sống trong
+  daemon ngoài netns/userns. GĐ5 (nếu owner mở): appliance có user manager sẵn →
+  document RuntimeMaxSec làm lựa chọn phụ trong thiết kế.
+- **Không phát hiện rủi ro bảo mật mới** → không mở issue security (Bước 4 luật).

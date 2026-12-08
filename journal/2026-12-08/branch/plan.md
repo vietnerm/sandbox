@@ -70,3 +70,37 @@ Input: `MODE=plan`, `SCOPE=all`, `DATE=2026-12-08`.
   Sau khi squash-merge → nhánh PR tự xoá; xác minh CI `main` xanh.
 - Không DROP nào dự kiến (không nhánh agent, không nhánh rác).
 - `remaining_branches` kỳ vọng: `main` + `fix/console-utf8-files-stage1` (KEEP owner).
+
+---
+
+# SBG Branch Plan — 2026-12-08 (Phiên 58, MODE=plan)
+
+Input: `MODE=plan`, `SCOPE=all`, `DATE=2026-12-08`. Bắt đầu từ main `6abc318`
+(Phiên 57 close-out); `date -u +%F` = 2026-12-08 (16:31 UTC) → cùng thư mục journal.
+
+## Thu thập
+
+- `git fetch --prune origin` OK; main ff-only `6abc318`.
+- Remote branches: `main` @ `6abc318`, `fix/console-utf8-files-stage1` @ `98230bf`.
+- Open PRs: **0** (REST `GET /pulls?state=open` → `[]`).
+- CI `main` @ `6abc318`: `ci` + `unicode-guard` (09:53 UTC sau merge Phiên 57)
+  → **success**; issue-triage (09:07) trên `61aec62` success.
+- Halt conditions (SBG §0.6): CI xanh; không `type:security` p0 (open: #8 p2,
+  #279 p3, #294 p2); host baseline kiểm ở Pha D — kết quả: **unchanged so với
+  Phiên 57** (passwd/bash/sudo giữ nguyên `21d5de2d`/`223fe856`/`50d54256`;
+  listener = đúng 6 port infra). → **không dừng**.
+
+## Bảng quyết định
+
+| branch | ahead/behind | PR | CI | retest | audit | quyết định | lý do |
+|---|---|---|---|---|---|---|---|
+| `fix/console-utf8-files-stage1` | 0/0 (ancestor of main) | #217 (MERGED, owner) | n/a | n/a | n/a | **KEEP** | nhánh owner, giữ nguyên quyết định các phiên trước (§0.4). |
+
+- Không nhánh agent, không PR mở → Pha B/C không có việc; sang Pha D.
+
+## Kế hoạch Pha E (MODE=apply cuối phiên)
+
+- 1 PR `chore(ledger): Phiên 58 close-out` (journal Phiên 58 + ledger 1 dòng;
+  G3/G4/G6-exempt — journal/docs-only). Squash-merge → nhánh tự xoá; xác minh CI
+  `main` xanh. Không DROP nào dự kiến.
+- `remaining_branches` kỳ vọng: `main` + `fix/console-utf8-files-stage1` (KEEP).
