@@ -1,0 +1,70 @@
+[
+  {
+    "cve": "CVE-2026-68169",
+    "component": "kernel",
+    "cvss": "7.8",
+    "severity": "HIGH",
+    "published": "2026-08-10",
+    "origin": "discovered",
+    "in_watchlist": false,
+    "kernels": {
+      "5.10.134-013.15.kangaroo.al8.x86_64": "not affected",
+      "6.1": "fixed in 6.1.184",
+      "6.6": "fixed in 6.6.151",
+      "6.12": "fixed in 6.12.103"
+    },
+    "relevant": false,
+    "desc": "In the Linux kernel, the following vulnerability has been resolved:  mptcp: pm: userspace: fix use-after-free in get_loc"
+  },
+  {
+    "cve": "CVE-2026-68181",
+    "component": "kernel",
+    "cvss": "7.8",
+    "severity": "HIGH",
+    "published": "2026-08-10",
+    "origin": "discovered",
+    "in_watchlist": false,
+    "kernels": {
+      "5.10.134-013.15.kangaroo.al8.x86_64": "not affected",
+      "6.1": "fixed in 6.1.184",
+      "6.6": "fixed in 6.6.148",
+      "6.12": "fixed in 6.12.101"
+    },
+    "relevant": false,
+    "desc": "In the Linux kernel, the following vulnerability has been resolved:  mei: bus: access mei_device under device_lock on cl"
+  },
+  {
+    "cve": "CVE-2026-68184",
+    "component": "kernel",
+    "cvss": "7.1",
+    "severity": "HIGH",
+    "published": "2026-08-10",
+    "origin": "discovered",
+    "in_watchlist": false,
+    "kernels": {
+      "5.10.134-013.15.kangaroo.al8.x86_64": "affected (upstream range)",
+      "6.1": "fixed in 6.1.183",
+      "6.6": "fixed in 6.6.148",
+      "6.12": "fixed in 6.12.101"
+    },
+    "relevant": true,
+    "desc": "In the Linux kernel, the following vulnerability has been resolved:  cdrom: fix stack out-of-bounds read in CDROMVOLCTRL"
+  },
+  {
+    "cve": "CVE-2026-68190",
+    "component": "kernel",
+    "cvss": "7.1",
+    "severity": "HIGH",
+    "published": "2026-08-10",
+    "origin": "discovered",
+    "in_watchlist": false,
+    "kernels": {
+      "5.10.134-013.15.kangaroo.al8.x86_64": "affected (upstream range)",
+      "6.1": "fixed in 6.1.183",
+      "6.6": "fixed in 6.6.148",
+      "6.12": "fixed in 6.12.101"
+    },
+    "relevant": true,
+    "desc": "In the Linux kernel, the following vulnerability has been resolved:  staging: rtl8723bs: fix OOB reads in rtw_get_wps_ie"
+  }
+]

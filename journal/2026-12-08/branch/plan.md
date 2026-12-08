@@ -30,3 +30,43 @@ Input: `MODE=plan`, `SCOPE=all`, `DATE=2026-12-08`.
   G3/G4/G6-exempt). Sau khi squash-merge → nhánh PR tự xoá; xác minh CI `main` xanh.
 - Không DROP nào dự kiến (không nhánh agent, không nhánh rác).
 - `remaining_branches` kỳ vọng: `main` + `fix/console-utf8-files-stage1` (KEEP owner).
+
+---
+
+# SBG Branch Plan — 2026-12-08 (Phiên 57, MODE=plan)
+
+Input: `MODE=plan`, `SCOPE=all`, `DATE=2026-12-08`.
+
+## Thu thập
+
+- `git fetch --prune origin` OK; sync main ff-only tới `61aec62` (Phiên 56 close-out).
+- Remote branches (REST `GET /branches` + `git ls-remote --heads`):
+  - `main` @ `61aec62`
+  - `fix/console-utf8-files-stage1` @ `98230bf`
+- Open PRs: **0** (REST `GET /pulls?state=open` → `[]`).
+- CI `main` @ `61aec62`: `ci` + `unicode-guard` + `issue-triage` (2026-12-08T09:06–09:07)
+  → **toàn bộ success**; cve-daily 02:53 success, không mở issue mới.
+- Halt conditions (SBG §0.6): CI main xanh; không issue `type:security`
+  `priority:p0` (open: #8 p2 CVE-track, #279 p3 flake, #294 p2 chore-đề-xuất);
+  host baseline kiểm ở Pha D — kết quả phiên này: **unchanged so với Phiên 56**
+  (passwd/bash giữ nguyên; sudo `50d54256` = giá trị đã giải trình platform-rebuild
+  của Phiên 56, ổn định; listener = đúng 6 port infra đã ghi từ Phiên 40).
+  → **không dừng**.
+
+## Bảng quyết định
+
+| branch | ahead/behind | PR | CI | retest | audit | quyết định | lý do |
+|---|---|---|---|---|---|---|---|
+| `fix/console-utf8-files-stage1` | 0/0 (ancestor of main) | #217 (MERGED, owner) | n/a | n/a | n/a | **KEEP** | nhánh của **owner** ("owner local fixes stage 1"), đã squash `dd4aa5d` vào main; §0.4: agent không xoá tài sản owner; quyết định KEEP của Phiên 56 (2026-12-08, kế thừa ledger 2026-11-27) giữ nguyên. |
+
+- Không nhánh agent nào trên remote (ledger 2026-12-08 Phiên 56 khớp `git ls-remote`).
+- Không PR mở → Pha B/C (PROMPT.MD §11) không có việc; sang Pha D trực tiếp.
+
+## Kế hoạch Pha E (MODE=apply cuối phiên)
+
+- Phiên mở 1 PR `chore(ledger): Phiên 57 close-out` (branch plan Phiên 57 +
+  research Phiên 57 + cve/p57* + evidence/p57-* + daily-log Phiên 57 + ledger 1 dòng;
+  G3/G4/G6-exempt theo SBG §3 — chỉ đụng `journal/**` + `docs/branch-ledger.md`).
+  Sau khi squash-merge → nhánh PR tự xoá; xác minh CI `main` xanh.
+- Không DROP nào dự kiến (không nhánh agent, không nhánh rác).
+- `remaining_branches` kỳ vọng: `main` + `fix/console-utf8-files-stage1` (KEEP owner).
