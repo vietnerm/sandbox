@@ -117,3 +117,100 @@ Daily-log   : journal/2026-12-08/daily-log.md
 Ngày mai    : chờ owner (GĐ5/M4/anti-abuse) — nếu trống: #279 theo dõi CI log + CVE daily
 Trạng thái  : DAY PASS — 0 PR backlog, research nợ 6 ngày đã trả, watchlist cập nhật
 ================================
+
+## Phiên 57 — Orchestrator (PROMPT.MD §11)
+
+> Bắt đầu từ main `61aec62` (Phiên 56 close-out). Cùng ngày 2026-12-08 → cùng
+> thư mục journal, thêm mục mới theo luật §10/§11.
+
+### Pha A — Đồng bộ + kế hoạch nhánh
+
+- Sync (§1 Bước 1): main ff-only tới `61aec62`; 0 PR mở; 3 issue mở
+  (#8 p2 CVE-track, #279 p3 flake, #294 p2 đề-xuất-roadmap chờ owner); CI main
+  @ `61aec62` toàn success (ci + unicode-guard + issue-triage; cve-daily 02:53
+  success, không mở issue mới).
+- SBG `MODE=plan` → `journal/2026-12-08/branch/plan.md` (mục Phiên 57): remote chỉ
+  còn `main` + `fix/console-utf8-files-stage1` (owner, KEEP — ancestor of main,
+  PR #217 MERGED). Không halt.
+
+### Pha B/C — PR đang mở
+
+- Không có PR mở nào → không có việc B1–B4, không gộp (giống Phiên 56).
+
+### Pha D — Việc mới trong ngày
+
+## Issue xử lý
+- #294 — đề xuất cập nhật roadmap sau GĐ4 — status: **đang chờ owner** (3 hướng
+  A/B/C trong issue body; không tự quyết — §8 luật "không tự chế việc mới"; ghi
+  nhận giữ nguyên trạng thái mở).
+- #279 — flaky test-minictd — status: monitor. Sau khi merge PR #285 (marker
+  `running MD71`), CI main chỉ có **1 lần chạy `ci`** mới (@ `61aec62`,
+  2026-12-08T09:06, success) → **chưa có flake kế tiếp để đo root cause**;
+  không có dữ liệu mới.
+- #8 — CVE vendor-backport track — status: monitor (Bước 6 đã chạy, xem dưới).
+
+## Research (Bước 4)
+- Chủ đề: băng thông per-sandbox rootless — mảnh còn thiếu của lớp anti-abuse
+  (chuẩn bị cho quyết định owner #294, hướng B). 2 nguồn thật (đã fetch):
+  1. tc-tbf(8) man page — TBF pure shaper; rate/burst/latency/peakrate; burst
+     tối thiểu = rate/HZ; throttle theo jiffy (rate thấp cần peakrate+minburst).
+  2. Cloud Foundry silk-release docs — per-container tbf trên veth production:
+     ingress-limit = tbf egress host-side veth; egress-limit = IFB + mirred +
+     tbf; **limit phải đặt phía host vì tenant trong netns có quyền bỏ limit
+     đặt trong netns của mình** — trùng đúng threat model của minict.
+- Chi tiết + áp dụng cho minict (RunSpec `egress_mbit`/`ingress_mbit` additive,
+  police thay IFB để giữ "nhẹ"): `journal/2026-12-08/research.md` mục Phiên 57.
+- Không phát hiện rủi ro bảo mật mới → không mở issue security.
+
+## Development
+- Không code runtime/control-plane (mọi mục kỹ thuật còn lại owner-gated — #294
+  đang chờ owner quyết). Thay đổi: `journal/2026-12-08/**` + 1 dòng ledger.
+- Perf: N/A — không đụng runtime; binary/rss không đổi (chỉ journal/docs).
+
+## CVE Check (Bước 6)
+- Kernel: `5.10.134-013.15.kangaroo.al8.x86_64` (dev), LTS đích 6.1/6.6/6.12.
+- `tools/cve-check.py` (watchlist đối chiếu): toàn bộ entry đã biết, **0 CVE mới
+  chưa track** — `journal/2026-12-08/cve/p57.md|.json`.
+- `tools/cve-kernel.py --kernels "$(uname -r),6.1,6.6,6.12" --discover-days 1`:
+  4 CVE HIGH "discovered" trong cửa sổ 1 ngày — CVE-2026-68169/68181/68184/68190
+  — **chính là 4 CVE Phiên 56 đã thêm watchlist sáng nay** (nvd modified trong
+  cửa sổ) → không thêm dòng mới — `journal/2026-12-08/cve/p57-kernel.md|.json`.
+- Ảnh hưởng sandbox: không với tới (đã triage Phiên 56: mptcp pm cần netlink bị
+  chặn SC17; mei/cdrom/rtl8723bs không có trong rootfs/netns sandbox).
+- Hành động: watchlist giữ nguyên; **không CVE ≥ 8.0 với tới sandbox → không
+  mở p0** (luật issue #56); không merge-block (§6).
+
+## Validation "không bị nhiễm" (Bước 7)
+- `make test-escape`: **PASS — 10 suites, 0 FAIL** (152 PASS, 19 SKIP env-gated:
+  cg 6 [cgroups v1], phần còn lại theo env dev) — evidence
+  `journal/2026-12-08/evidence/p57-escape.txt`.
+- `make test-web`: **PASS 9/9** — `journal/2026-12-08/evidence/p57-web.txt`.
+- `make test-minictd`: không chạy được trên máy dev (thiếu Go ≥ 1.23) — lấy từ CI
+  của đúng SHA `61aec62` (nguồn ghi rõ theo PROMPT.MD B2): check-run `build-test`
+  = success (run 2026-12-08T09:06).
+- Host baseline (`journal/2026-12-08/evidence/p57-host-baseline.txt`) so với
+  Phiên 56 (cùng ngày, vài giờ trước):
+  - `/etc/passwd` `21d5de2d…` — **không đổi**.
+  - `/bin/bash` `223fe856…` — **không đổi**.
+  - `/usr/bin/sudo` `50d54256…` — **không đổi so với Phiên 56** (giá trị đã giải
+    trình platform-rebuild; ổn định giữa 2 phiên → củng cố nhận định Phiên 56).
+  - `/etc/shadow`: permission denied (như mọi phiên, container dev).
+- Listener (`ss -tlnp` → `journal/2026-12-08/evidence/p57-listeners.txt`):
+  **giống hệt** danh sách infra đã ghi từ Phiên 40 (12600/19001/12700/19005/19006/81)
+  — không listener lạ.
+- → không mở p0, không dừng dev.
+
+## PR
+- PR duy nhất của phiên: `chore(ledger): Phiên 57 close-out` — draft → ready sau
+  khi CI xanh — chứa journal/2026-12-08/** (plan Phiên 57, research Phiên 57,
+  cve/p57*, evidence/p57-*, daily-log mục Phiên 57) + docs/branch-ledger.md.
+- Merge: có (squash, --match-head-commit, sau CI xanh; PR chỉ đụng journal/** +
+  docs/** → G3/G4/G6 exempt theo SBG §3; G7 không đụng).
+
+## Kế hoạch phiên sau
+- #294: nếu owner quyết A/B/C → cập nhật roadmap + (nếu GĐ5 mở) làm theo roadmap
+  mới; nếu vẫn chờ → lặp chu trình bắt buộc (research + CVE + validation) như
+  Phiên 56/57.
+- #279: mỗi phiên kiểm run `ci` mới trên main — flake kế tiếp sẽ lộ marker
+  `running MD71` ở cuối log → đo root cause thật.
+- #8: monitor vendor al8 advisory cho 4 CVE 68169/68181/68184/68190.

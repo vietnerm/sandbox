@@ -61,3 +61,51 @@ uid 1001, không KVM — mọi đề xuất phải có phương án degraded cho
 
 3 nguồn đều là cơ chế đã biết, không CVE/lỗ hổng mới liên quan sandbox. Không mở
 issue `type:security` (PROMPT.MD Bước 4).
+
+---
+
+# Phiên 57 — Research (Bước 4): băng thông per-sandbox rootless (chuẩn bị quyết định owner — hướng B #294)
+
+> Tiếp mạch Phiên 56 (cgroup v2 delegation = quota CPU/RAM/pids). Phần còn thiếu của
+> lớp anti-abuse là **băng thông + TTL**. Chủ đề hôm nay: giới hạn băng thông
+> per-sandbox không root, không Docker, trên veth mà minict đã tạo sẵn (GĐ2 netns).
+
+## Nguồn (2, đã fetch thật hôm nay)
+
+1. **tc-tbf(8) — Linux manual page** (https://man7.org/linux/man-pages/man8/tc-tbf.8.html):
+   TBF (Token Bucket Filter) là qdisc **pure shaper** — tự ép tốc độ, không drop trước
+   tham số `rate`; tham số chính: `rate`, `burst/buffer` (byte phép "đi nhanh" ngắn
+   hạn), `latency`/`limit`, `peakrate`+`minburst`, `mpu`. Ràng buộc vật lý: burst tối
+   thiểu = `rate/HZ` (10mbit cần ≥ 10 KB); kernel chỉ có thể throttle theo jiffy →
+   với rate rất thấp (≤ ~1mbit) cần `peakrate`+`minburst` mới chính xác. Lệnh mẫu:
+   `tc qdisc add dev eth0 handle 10: root tbf rate 0.5mbit burst 5kb latency 70ms`.
+2. **Cloud Foundry silk-release — docs/03-bandwidth-limiting.md**
+   (https://github.com/cloudfoundry/silk-release/blob/develop/docs/03-bandwidth-limiting.md):
+   hệ production thật giới hạn băng thông per-container trên veth: chiều **vào**
+   container = tbf **egress trên host-side veth** (peer của veth container); chiều
+   **ra** = redirect ingress của host-side veth sang 1 thiết bị **IFB** per-container
+   bằng `mirred`, rồi tbf egress trên IFB. Lý do bắt buộc đặt phía host: **đặt limit
+   trong netns container thì tenant có quyền bỏ nó** (sandbox có CAP_NET_ADMIN trong
+   netns riêng) — đúng mô hình threat model của minict.
+
+## Tóm tắt 5–10 dòng (vấn đề / giải pháp đã có / trade-off / áp dụng cho minict)
+
+- **Vấn đề**: quota băng thông per-sandbox cho lớp anti-abuse (hướng B của #294);
+  ràng buộc: rootless, không Docker, tenant (sandbox) **không được tự bỏ limit**.
+- **Giải pháp đã có**: tbf qdisc trên veth — chuẩn ngành, dùng thật ở Cloud Foundry
+  silk (per-container, nhiều năm production); không cần root ở phía minictd vì
+  minictd sở hữu host-side veth ngay khi setup netns (GĐ2).
+- **Trade-off**: (a) shape (tbf) mượt nhưng chiều "tenant ra" phải đi qua IFB
+  per-sandbox = thêm 1 thiết bị/instance → đụng ngân sách RSS/disk tối giản của
+  minict; (b) policing (`tc filter ... police`) drop thừa, không cần IFB, rẻ hơn
+  nhưng bursty (drop tức thời thay vì đệm); (c) đặt tbf **trong** netns sandbox (tenant có
+  CAP_NET_ADMIN) chỉ dùng được như best-effort/hình phạt tự nguyện — silk ghi rõ
+  lý do bảo mật phải để phía host.
+- **Áp dụng cho minict** (khi owner chọn hướng B): RunSpec thêm field additive
+  `egress_mbit`/`ingress_mbit` (mặc định unset → không đụng gì, đúng kiểu D74);
+  minictd set trên **host-side veth**: ingress-limit = `tbf` egress (đơn giản, không
+  thêm thiết bị); egress-limit = `police` ingress (không IFB — giữ "nhẹ") hoặc IFB+tbf
+  nếu cần shape mượt; TTL/max-sandboxes vẫn là logic Store của daemon (Phiên 56).
+  Host-side tbf/police chạy được dưới uid daemon vì netns+veth thuộc userns của
+  minictd — zero-root, không phá guardrail §0.
+- **Không phát hiện rủi ro bảo mật mới** → không mở issue security (Bước 4 luật).
