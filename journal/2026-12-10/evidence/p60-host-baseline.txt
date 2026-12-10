@@ -1,0 +1,4 @@
+21d5de2dc39f2ceb19e33f8cc124b311b57a48aea6d7703a9a98b93079d412bd  /etc/passwd
+sha256sum: /etc/shadow: Permission denied
+223fe8564b60636bc738b6178d3ba9a50ef7d791266b0efae6363bb716e4c47f  /bin/bash
+50d54256a2a8b26e93c3ffaca0599a74ac04679e3d78637e8ac8c6f885f2fe3b  /usr/bin/sudo
