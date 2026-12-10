@@ -69,3 +69,59 @@ Không phát hiện rủi ro bảo mật mới → không mở issue security.
 Bộ 5 mảnh blueprint anti-abuse/isolation đủ cho quyết định owner #294: quota +
 băng thông + TTL + Landlock + user-notify mediation. Tất cả additive, env-gated,
 không phá baseline. Chờ owner mở hướng B/GĐ5 → mỗi mảnh thành 1 PR riêng.
+
+---
+
+# Phiên 61 — Research: pidfd_getfd(2) — fd acquisition cho supervisor
+
+> Gợi ý từ "Kế hoạch phiên sau" Phiên 60 (pidfd_getfd: chiều "pull" bổ sung cho
+> chiều "push" ADDFD của user-notify). Nguồn: man7 pidfd_getfd(2) + kernel docs
+> userspace-api/seccomp_filter (SECCOMP_IOCTL_NOTIF_ADDFD).
+
+## Nguồn 1 — man7 pidfd_getfd(2)
+
+- Công dụng: cấp fd mới trong process gọi, là bản duplicate của `targetfd`
+  trong process đích `pidfd` — **cùng open file description** (chia sẻ offset +
+  file status flags); fd trả về luôn có `FD_CLOEXEC`.
+- Tham số: `(pidfd, targetfd, flags)` — `flags` phải 0 (reserved).
+- **Không có glibc wrapper** → gọi qua `syscall(2)`; syscall number x86_64 438.
+- Kernel: **5.6** (dev 5.10.134 CÓ — khác ADDFD 5.14 env-gated của Phiên 60).
+- Quyền: check **PTRACE_MODE_ATTACH_REALCREDS** (như ptrace) → supervisor
+  (parent) getfd từ child là hợp lệ; tenant KHÔNG getfd từ process nó không
+  có quyền ptrace.
+- Lỗi: EPERM (thiếu ptrace-mode), EBADF (pidfd sai / targetfd không mở),
+  EINVAL (flags ≠ 0), EMFILE/ENFILE (limit fd), ESRCH (process chết).
+- Khác SCM_RIGHTS: không cần UNIX socket handshake, **không cần cooperation
+  của target** — có thể "kéo" fd từ tenant một chiều, dùng cho audit/inspection
+  (vd supervisor soi fd tenant đang mở để phát hiện handle trái phép).
+
+## Nguồn 2 — kernel docs: SECCOMP_IOCTL_NOTIF_ADDFD (chiều ngược)
+
+- `SECCOMP_IOCTL_NOTIF_ADDFD`: supervisor **đẩy** fd vào notify process.
+  - `id` phải khớp `seccomp_notif.id` (tránh TOCTOU/rewrap — cặp với quy tắc
+    copy-args + NOTIF_ID_VALID ×2 của Phiên 60).
+  - `newfd_flags` đặt `O_CLOEXEC` trên fd mới trong target.
+  - `SECCOMP_ADDFD_FLAG_SETFD`: đặt số fd cụ thể (`newfd`), replace nếu đang mở.
+  - `SECCOMP_ADDFD_FLAG_SEND`: addfd + **reply nguyên tử** trong 1 bước (5.14).
+- Bộ đôi hoàn chỉnh: `pidfd_getfd` = pull (audit), `NOTIF_ADDFD` = push
+  (cấp tài nguyên) — supervisor-mediated I/O không cần SCM_RIGHTS, không root.
+
+## Ứng dụng cho minict (đề xuất additive, chờ owner #294)
+
+| Khía cạnh | Đề xuất |
+|---|---|
+| Chiều pull (audit) | minictd định kỳ `pidfd_getfd` các fd 0-15 của tenant để inventory handle — phát hiện tenant giữ fd lạ (vd fd trỏ ra host qua leak) |
+| Chiều push (mediate) | Khi user-notify chặn syscall cần fd (open host-file whitelist), minictd mở đúng fd rồi NOTIF_ADDFD/SEND trả về — tenant không bao giờ tự open |
+| Anti-abuse bề mặt mới | Tenant CÓ THỂ tự gọi pidfd_getfd vào process cùng userns (5.6 có trên dev) → thêm `pidfd_getfd` vào blocklist D11 hoặc route qua notify_mediate[] khi bật mode mediated |
+| ABI gate | pidfd_getfd 5.6 ≥ dev 5.10 → pull-side chạy được cả dev; ADDFD push-side vẫn env-gated (5.14, chỉ CI kvm job) |
+| fd hygiene | FD_CLOEXEC mặc định: launcher lấy log fd tenant không leak qua exec — bỏ được handshake SCM_RIGHTS hiện tại nếu có |
+
+Không phát hiện rủi ro bảo mật mới cho baseline hiện tại → không mở issue
+security. Bề mặt tenant-side (tenant tự getfd) đã được liệt kê để đưa vào
+blocklist khi #294 chốt hướng B.
+
+### Kết luận phiên
+
+Bộ 6 mảnh blueprint anti-abuse/isolation: quota + băng thông + TTL + Landlock +
+user-notify + pidfd_getfd pull/push. Tất cả additive, env-gated khi thiếu ABI,
+không phá baseline. Chờ owner quyết #294.
