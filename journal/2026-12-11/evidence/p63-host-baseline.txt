@@ -1,0 +1,14 @@
+# Host baseline p63 — 2026-12-11T16:44:17Z
+## passwd/bash/sudo hashes (expect unchanged vs p60/p61: passwd 21d5de2d…, bash 223fe856…, sudo 50d54256…)
+/etc/passwd -> 21d5de2dc39f2ceb
+/bin/bash -> 223fe8564b60636b
+/usr/bin/sudo -> 50d54256a2a8b26e
+## shadow readable?
+DENIED (expected: container)
+## listening ports
+*:81
+0.0.0.0:19005
+0.0.0.0:19006
+127.0.0.1:12600
+127.0.0.1:12700
+127.0.0.1:19001

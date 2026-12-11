@@ -99,3 +99,87 @@ GĐ5 progress: (a) phân tích ✓ · (b) scaffold ✓ · (c) health ✓ · (d) 
 CI          : PR A chạy CI thường; PR B/C G7 — KHÔNG tự merge, chờ owner approve
 Trạng thái  : ĐANG LÀM GĐ5 — chờ owner review PR B (.github/workflows/ci.yml) + PR C (PROMPT.MD §8)
 ================================
+
+---
+
+## Phiên 63 — Orchestrator (PROMPT.MD §11, cron 2026-12-12 00:30 +08)
+
+> `date -u +%F` = 2026-12-11 → cùng thư mục `journal/2026-12-11/` với Phiên 62
+> (§10: nhiều phiên cùng ngày). Bắt đầu từ main `7a297cb` (PR #301 GĐ5 a→g
+> scaffold của Phiên 62, squash 2026-12-11T04:1x).
+
+### Pha A — Đồng bộ + kế hoạch nhánh
+
+- Sync: main ff-only `7a297cb`; PR mở: **#302** (ci appliance, CI ĐỎ),
+  **#303** (PROMPT.MD §8, CI xanh); issue mở: #279, #8; CI main @ `7a297cb`
+  success (push ci + unicode-guard + scheduled research-log) → SBG
+  `MODE=plan`: không halt; `branch/plan.md` Phiên 63: KEEP #302/#303 (PR do
+  người tạo + G7), nhánh phiên `chore/ledger-2026-12-11-p63` kế hoạch MERGE.
+
+### Pha B/C — PR đang mở (audit — KHÔNG merge: G7)
+
+- **PR #302 (ci appliance — G2 ĐỎ)**: job `appliance` fail ở step "install
+  mkosi + qemu": `pip install mkosi` → `No matching distribution found (from
+  versions: none)` — **mkosi không phân phối qua PyPI**. Audit root-cause
+  đầy đủ (xem `research.md` Phiên 63): fix khuyến nghị = pip từ git URL
+  `mkosi @ git+https://github.com/systemd/mkosi.git` (khớp v25+ config);
+  phương án phụ: OBS upstream repo; apt noble (24.3) đơn giản nhưng lệch
+  yêu cầu v25+. Side-findings: README appliance "pip install mkosi" stale;
+  body "Closes #300" stale (#300 đã đóng bởi #301); warning go.sum cache vô
+  hại. → **SIA delta comment trên PR #302** cho owner.
+- **PR #303 (PROMPT.MD §8 — G7)**: CI xanh đủ 3 job trên `2bacb58`; diff chỉ
+  §8 (giai đoạn hiện tại = GĐ5) khớp quyết định owner 2026-12-11; chưa có
+  review của người → G7 chưa thoả → **KEEP, chờ owner approve**. SIA delta
+  comment ngắn trên PR.
+- Không merge PR nào (cả hai G7-gated, author `vietnerm` — §0.4).
+
+### Pha D — Triage + research + CVE + validation
+
+- Triage: **#279** (2 comments, mới nhất 2026-12-02 — không có flake mới để
+  đo; run `ci` trên main tiếp tục toàn success, marker `running MD71` vẫn
+  chờ); **#8** (0 comment — không advisory al8 mới); **#300** đã closed
+  (PR #301) — body PR #302 ghi "Closes #300" là stale.
+- Research: **cài mkosi trên runner ubuntu-24.04** — root cause PR #302 + 4
+  họ phương án (distro package / git shim / pipx-pip từ git URL / zipapp /
+  OBS repos) + khuyến nghị fix 1 dòng workflow (chi tiết `research.md`
+  Phiên 63).
+- CVE daily (Bước 6 — bắt buộc): `cve-check.py --kernel $(uname -r)`
+  → 24 entry toàn watchlist, **0 NEW** (`cve/p63.md|.json`); `cve-kernel.py
+  --kernels "5.10.134,6.1,6.6,6.12" --watchlist --discover-days 2` → 15 entry
+  (14 watchlist + 0 discovered — cửa sổ 2 ngày này không hit mới;
+  CVE-2026-96237 .NET của p60/p61 rớt khỏi cửa sổ, đã xác nhận not affected
+  và không track) (`cve/p63-kernel.md|.json`). 5 CVE "affected (upstream
+  range)" trên 5.10.134 không đổi so p61 — triage vendor-al8 theo
+  watchlist; không mở issue security.
+- Validation: `make test-escape` 10 suites 0 FAIL (136 PASS / 13 SKIP
+  env-gated / 149 case-line — raw identical p58→p61); `make test-web` 9/9;
+  host baseline unchanged lần 5 liên tiếp (passwd `21d5de2d…`, bash
+  `223fe856…`, sudo `50d54256…`; shadow denied = container); listeners 6 port
+  infra như cũ. Evidence `evidence/p63-escape.txt`, `p63-web.txt`,
+  `p63-host-baseline.txt`.
+
+### Pha E — SBG MODE=apply (nhánh phiên)
+
+- Branch `chore/ledger-2026-12-11-p63`: journal 2026-12-11 append Phiên 63
+  (plan/research/daily-log + cve/p63×4 + evidence/p63×3) +
+  `docs/branch-ledger.md` +1 dòng Phiên 63; unicode-guard mọi file text
+  mới/sửa → PASS; PR → CI xanh → squash merge → xoá nhánh → verify CI main
+  (kết quả thật ghi trong ledger dòng này).
+
+### Kế hoạch phiên sau
+
+- PR #302/#303 vẫn chờ owner: sửa mkosi-install (1 dòng, khuyến nghị trong
+  `research.md` Phiên 63) + approve G7. Khi owner sửa workflow → CI job
+  `appliance` chạy thật lần đầu; theo dõi các step sau (mkosi -U build, size
+  gate ≤ 300 MB, boot qemu KVM, serial health gate) — lỗi kế tiếp (nếu có)
+  xử lý theo log.
+- Tick DoD (g) manifest khi (e)+(f) xanh thật.
+- #279 tiếp tục monitor (`running MD71` marker); #8 monitor advisory al8;
+  CVE daily như thường lệ.
+
+=== SDDA REPORT — 2026-12-11 (Phiên 63, orchestrator) ===
+Issue xử lý : #279/#8 monitor (0 thay đổi); #300 closed (stale "Closes" trong body PR #302)
+Pha B/C     : audit 2 PR owner — #302 G2 ĐỎ root-cause pip-mkosi-not-on-PyPI + SIA comment; #303 CI xanh, G7 chờ owner — KHÔNG merge (§0.4 + G7)
+Pha D       : research mkosi-install (4 phương án, fix 1 dòng git-URL); CVE 0 track mới (24 + 15 entry); escape 136/13/0 + web 9/9 + host unchanged lần 5
+Trạng thái  : GĐ5 BLOCKED-ON-OWNER — #302/#303 chờ owner sửa/approve (G7); vòng §11 vận hành trơn (DAY PASS)
+================================

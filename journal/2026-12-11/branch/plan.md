@@ -40,3 +40,44 @@ Owner nhắn trực tiếp 2026-12-11: **"anh nghĩ là phân tích và làm lu�
    KEEP) + 2 nhánh G7 chờ review.
 
 > Không gộp/xoá gì ở MODE=plan — mọi thực thi chờ Pha E.
+
+---
+
+# Branch Plan — 2026-12-11 (SBG MODE=plan, Phiên 63 — cron 2026-12-12 00:30 +08)
+
+> SBG `MODE=plan` lúc bắt đầu Phiên 63, `date -u +%F` = 2026-12-11 (cùng thư
+> mục journal với Phiên 62 — nhiều phiên cùng ngày, §10). main `7a297cb`
+> (PR #301 GĐ5 a→g scaffold, squash Phiên 62). Kiểm tra halt (§0.6): CI main
+> @ `7a297cb` success (push ci + unicode-guard + scheduled research-log) —
+> xanh; 0 issue `type:security` `priority:p0` mở; host baseline phiên trước
+> unchanged (xác minh lại ở Pha D) → **không halt**.
+
+## Thu thập (SBG §2)
+
+- Remote: `main` `7a297cb`, `feat/appliance-gd5-ci-job` `6fe1887` (PR #302),
+  `feat/gd5-current-phase-prompt` `2bacb58` (PR #303),
+  `fix/console-utf8-files-stage1` `98230bf` (owner KEEP).
+- PR mở: #302 (ci appliance — **CI ĐỎ**: job `appliance` step "install mkosi
+  + qemu" fail — `pip install mkosi` → "No matching distribution found
+  (from versions: none)": PyPI không còn host mkosi; root-cause + khuyến nghị
+  đã audit, comment PR), #303 (PROMPT.MD §8 — CI xanh @ `2bacb58`).
+- Cả 2 PR author = `vietnerm` (người) → §0.4 cấm xoá nhánh.
+
+## Quyết định
+
+| branch | PR | CI | quyết định | lý do |
+|---|---|---|---|---|
+| feat/appliance-gd5-ci-job | #302 | ĐỎ (appliance job — pip mkosi) | **KEEP** | PR do người tạo (§0.4) + G7 (`.github/workflows/**`) cần owner approve + G2 đỏ (root-cause đã audit); xem lại: khi owner sửa workflow/approve |
+| feat/gd5-current-phase-prompt | #303 | xanh (ci + unicode-guard + perf-guard) | **KEEP** | PR do người tạo (§0.4) + G7 (`PROMPT.MD`) cần owner approve; G1/G2/G5 PASS; xem lại: khi owner review |
+| fix/console-utf8-files-stage1 | không có PR mở | n/a | **KEEP** | nhánh owner — như các phiên trước (§0.4, `98230bf`) |
+| chore/ledger-2026-12-11-p63 (nhánh phiên này) | sẽ mở trong Pha E | sẽ chạy | MERGE theo kế hoạch | journal/docs-only → miễn G3/G4/G6, không đụng file G7 |
+
+## MODE=apply (Pha E, dự kiến)
+
+1. MERGE PR ledger (squash) sau CI xanh — journal 2026-12-11 (append Phiên 63:
+   plan/research/daily-log + cve/p63×4 + evidence/p63×3) + docs/branch-ledger.md.
+2. KHÔNG merge #302/#303 (G7 chờ owner approve; #302 còn G2 đỏ).
+3. DELETE_MERGED nhánh ledger sau merge.
+4. Kỳ vọng cuối: remote = `main` + 2 nhánh G7 của owner + owner KEEP.
+
+> Không gộp/xoá gì ở MODE=plan — mọi thực thi chờ Pha E.
