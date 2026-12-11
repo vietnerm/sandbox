@@ -10,7 +10,7 @@ user manager lúc boot (lingering). Kế hoạch a→g: `docs/roadmap.md` mục
 
 | File | Vai trò |
 |---|---|
-| `mkosi.conf` | mkosi v25+ config — Debian bookworm, `Format=gpt_ext4`, `Bootable=yes`, packages (linux-image-amd64, systemd, passt, busybox, curl, zstd, tar), kernel cmdline serial + cgroup v2 |
+| `mkosi.conf` | mkosi v25+ config — Debian bookworm, `Format=disk` (raw GPT), `Bootable=yes` ([Content]), packages (linux-image-amd64, systemd, passt, busybox, curl, zstd, tar), kernel cmdline serial + cgroup v2 |
 | `mkosi.postinst` | chạy host-side với `$BUILDROOT`: tạo user `lab`, drop-in delegate, linger, render unit `minictd.service.in` (D47), copy binaries + console, token 0600, health unit/timer |
 | `minict-health.sh` | health check 5 mục (DoD 2a) — chạy như user unit oneshot + timer 5 phút; CI gate qua serial |
 | `appliance-update.sh` | update bundle tar.zst + sha256 fail-closed + A/B rollback (DoD 2b) |
@@ -19,12 +19,13 @@ user manager lúc boot (lingering). Kế hoạch a→g: `docs/roadmap.md` mục
 
 ```bash
 make appliance        # make build + make -C minictd + make console, rồi:
-                      # cd tools/appliance && mkosi -U build
+                      # bash tools/appliance/validate-conf.sh && cd tools/appliance && mkosi build
 make appliance-boot   # boot qemu (KVM khi có /dev/kvm), health ra serial
 ```
 
-Yêu cầu builder: Linux userns + bubblewrap + mkosi (pip install mkosi) +
-openssl. Máy dev ZAI (kernel 5.10, không bwrap, không kvm) **không build
+Yêu cầu builder: Linux userns + bubblewrap + mkosi (cài từ git URL —
+`pipx install git+https://github.com/systemd/mkosi.git`; mkosi KHÔNG còn trên
+PyPI, issue #305) + openssl. Máy dev ZAI (kernel 5.10, không bwrap, không kvm) **không build
 được** → `blocked-on-dev-env`, build + boot test thật trên CI job
 `appliance` (ubuntu-24.04 + KVM) — precedent GĐ4 (#191).
 

@@ -7,7 +7,7 @@
 ## 1. Image là gì
 
 - Debian bookworm (kernel 6.1 LTS, systemd 252, `passt`, busybox, curl, zstd)
-  đóng bằng **mkosi** — raw GPT (`Format=gpt_ext4`, ESP + ext4 root,
+  đóng bằng **mkosi** — raw GPT (`Format=disk`, ESP + ext4 root,
   `Bootable=yes`), flash được bằng `dd` hoặc boot trong qemu. Cấu hình ở
   `tools/appliance/` (xem README của thư mục đó cho chi tiết từng file).
 - Khi boot: user manager của `lab` tự start `minictd` (lingering + symlink
