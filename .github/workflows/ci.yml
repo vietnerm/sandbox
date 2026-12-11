@@ -120,3 +120,54 @@ jobs:
           PY
       - name: firecracker package tests with KVM present
         run: cd minictd && go test -count=1 -v ./internal/firecracker/...
+
+  # GĐ5 Appliance OS (owner mở 2026-12-11, #294 hướng A): the appliance image
+  # (mkosi, tools/appliance/) must BUILD rootless, BOOT under KVM, and PASS
+  # the boot-time health check (journal forwarded to serial console).
+  # NOTE (G7): this job touches .github/workflows/** — the PR merges only
+  # with a human review approval. Dev box cannot build mkosi (no bwrap/KVM)
+  # → blocked-on-dev-env, verified here only (precedent GĐ4, #191).
+  appliance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: enable /dev/kvm for the runner user (manifest §5 prerequisite)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: install mkosi + qemu (appliance build deps)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap qemu-system-x86 >/dev/null
+          python3 -m pip install --user --break-system-packages mkosi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          mkosi --version
+      - name: build control-plane artifacts (bin/minict + minictd + console)
+        run: make build && make -C minictd && make console
+      - name: mkosi -U build (appliance image, rootless via userns)
+        run: cd tools/appliance && mkosi -U build
+      - name: image size <= 300 MB (GĐ5 DoD 1)
+        run: |
+          img=$(ls tools/appliance/mkosi.output/*.raw 2>/dev/null | head -1)
+          test -n "$img" || { ls -la tools/appliance/mkosi.output/; exit 1; }
+          sz=$(stat -c %s "$img")
+          echo "appliance image: $img = $sz bytes ($((sz/1048576)) MB)"
+          test "$sz" -le 314572800
+      - name: boot appliance (qemu + KVM) and gate on serial health check
+        run: |
+          cd tools/appliance
+          # health runs at boot (user timer OnBootSec=1min) and logs to the
+          # serial console via systemd.journald.forward_to_console=1
+          timeout 300 mkosi -U qemu > boot-serial.log 2>&1 || true
+          grep -q "MINICT-HEALTH: PASS all 5 checks" boot-serial.log || {
+            echo "--- boot serial tail ---"; tail -40 boot-serial.log; exit 1; }
+          tail -5 boot-serial.log
