@@ -183,3 +183,83 @@ Pha B/C     : audit 2 PR owner — #302 G2 ĐỎ root-cause pip-mkosi-not-on-PyP
 Pha D       : research mkosi-install (4 phương án, fix 1 dòng git-URL); CVE 0 track mới (24 + 15 entry); escape 136/13/0 + web 9/9 + host unchanged lần 5
 Trạng thái  : GĐ5 BLOCKED-ON-OWNER — #302/#303 chờ owner sửa/approve (G7); vòng §11 vận hành trơn (DAY PASS)
 ================================
+
+---
+
+## Phiên 64 — Orchestrator (PROMPT.MD §11, cron 2026-12-12 01:00 +08)
+
+> `date -u +%F` = 2026-12-11 → cùng thư mục với Phiên 62/63 (§10). Bắt đầu từ
+> main `f2013a7` (Phiên 63 close-out).
+
+### Pha A — Đồng bộ + kế hoạch nhánh
+
+- Sync: main ff-only `f2013a7`; PR mở: #302 (head `6fe1887` không đổi), #303
+  (head `2bacb58` không đổi), 0 review owner mới; issue mở: #279, #8; CI main
+  4/4 success → SBG MODE=plan: không halt; plan.md Phiên 64: KEEP #302/#303
+  (owner PR + G7), thêm nhánh kế hoạch `fix/appliance-mkosi-schema` (#305) +
+  nhánh ledger.
+
+### Pha B/C — PR đang mở (audit — KHÔNG merge: G7)
+
+- Head #302/#303 không đổi từ Phiên 63, 0 review → không có gì retest/merge.
+- **Follow-up audit #302** (comment mới): xác minh tiếp sau fix pip sẽ fail ở
+  2 điểm nữa — cờ `mkosi -U` ("unrecognized arguments: -U") và
+  `Format=gpt_ext4` ("'gpt_ext4' is not a valid OutputFormat") — toàn bộ
+  kiểm chứng thực chạy trên mkosi 28~devel (chi tiết `research.md` Phiên 64).
+- Báo owner: chỉ còn cần sửa 3 dòng workflow sau khi #306 merge.
+
+### Pha D — Issue mới + fix + research + CVE + validation
+
+- **Issue #305 mở** (phase:5): 3 schema/flag defect của scaffold Phiên 62
+  block job `appliance` — D1 `Format=gpt_ext4` invalid (v20.2+v28 chỉ nhận
+  `disk`), D2 cờ `-U` không tồn tại, D3 deprecation v25+ (`[Host]`→`[Runtime]`,
+  `QemuKvm`→`KVM`, `Bootable`→`[Content]`, `CacheDirectory`→`[Build]`).
+- **PR #306** `fix(appliance): mkosi schema v25+ …` (Closes #305):
+  `mkosi.conf` migrate schema v25+; `Makefile` bỏ `-U` + guard vào
+  `make appliance` (sửa byte-level giữ TAB — bài học D83);
+  `tools/appliance/validate-conf.sh` mới (M1–M4 + `--self-test` 4 negative
+  controls; 2 lần bug guard tự bắt chính nó → siết regex + loại
+  BASH_SOURCE khỏi quét — ghi trong SCR); README appliance + docs/appliance.md
+  đồng bộ (`disk`, git-URL, bỏ `-U`).
+- SCR @ `5df9d24`: escape 136/13/0 + web 9/9 + `mkosi summary` exit 0 **0
+  warning** + guard PASS + `make -n` OK → PASS; SIA: pass, 2 low (guard không
+  phủ workflow G7 — đã báo #302; guard không nằm trong CI build-test — chấp
+  nhận, không churn check-docs/meta-test) + erratum noble mkosi 20.2-1 →
+  label `audit:pass`.
+- **CI #306 8/8 → squash `1cca156` → xoá nhánh; #305 auto-close.**
+- Erratum record: mkosi noble = 20.2-1 (manpages.ubuntu.com) — Phiên 63 ghi
+  "24.3" thiếu nguồn; khuyến nghị pip-from-git giữ nguyên, càng chắc.
+- Triage: #279 (0 comment mới — monitor), #8 (0 comment mới — monitor).
+- CVE daily (Bước 6): cve-check 24 entry toàn watchlist **0 NEW**
+  (`cve/p64.md|.json`); cve-kernel 15 entry (14 watchlist + 0 discovered)
+  — bảng **identical** p63 cả hai tool (`cve/p64-kernel.md|.json`); không mở
+  issue security.
+- Validation: escape 10 suites 0 FAIL (136 PASS/13 SKIP — raw identical
+  p58→p63) + web 9/9 + host baseline unchanged lần 6 liên tiếp (passwd
+  `21d5de2d…`, bash `223fe856…`, sudo `50d54256…`) + listeners 6 port infra.
+  Evidence `evidence/p64-escape.txt`, `p64-web.txt`, `p64-host-baseline.txt`,
+  `p64-mkosi-guard.txt` (chuỗi mkosi/guard đầy đủ).
+
+### Pha E — SBG MODE=apply
+
+- MERGE #306 (squash `1cca156`, CI 8/8, nhánh xoá). Nhánh
+  `chore/ledger-2026-12-11-p64`: journal Phiên 64 + cve/p64×4 + evidence/p64×4
+  + ledger +2 dòng → PR → CI → squash → xoá → verify CI main (kết quả thật
+  ghi trong ledger).
+
+### Kế hoạch phiên sau
+
+- Chờ owner: sửa 3 dòng workflow PR #302 (pip git-URL + bỏ `-U` ×2) +
+  approve G7 cho #302/#303. Sau merge #302: CI job `appliance` chạy thật lần
+  đầu — monitor log, xử lý lỗi kế tiếp (nếu có) theo log; đo image size
+  ≤ 300 MB; tick DoD (g).
+- Boot-gate serial nếu không thấy output: thêm `console=hvc0` (v24
+  virtconsole — research Phiên 64).
+- #279 monitor (`running MD71`); #8 monitor advisory al8; CVE daily thường.
+
+=== SDDA REPORT — 2026-12-11 (Phiên 64, orchestrator) ===
+Issue xử lý : #305 mở→đóng (PR #306 merge `1cca156`); #279/#8 monitor 0 thay đổi
+Pha B/C     : 0 thay đổi trên #302/#303 (G7 chờ owner); follow-up audit #302: cờ -U + gpt_ext4 sẽ fail tiếp — owner cần sửa 3 dòng workflow
+Pha D       : fix mkosi schema v25+ + guard validate-conf.sh (mkosi summary 0 warning trên v28); CVE 0 track mới (24+15, identical p63); escape 136/13/0 + web 9/9 + host unchanged lần 6
+Trạng thái  : GĐ5 (e) UNBLOCKED repo-side — còn chờ owner sửa workflow #302 + approve G7; vòng §11 trơn (DAY PASS)
+================================

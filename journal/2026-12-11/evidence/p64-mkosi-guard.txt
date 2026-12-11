@@ -1,0 +1,17 @@
+# validate-conf + mkosi evidence p64 — 2026-12-11T17:23:38Z
+# mkosi 28~devel (pip install git+https://github.com/systemd/mkosi.git, sandbox Phiên 64)
+$ python3 -m mkosi --version
+mkosi 28~devel
+$ bash tools/appliance/validate-conf.sh --self-test
+validate-conf self-test: PASS (4 negative controls caught)
+exit: 0
+$ bash tools/appliance/validate-conf.sh
+validate-conf: PASS
+exit: 0
+$ cd tools/appliance && python3 -m mkosi summary (config đã fix — exit phải 0, 0 warning)
+summary exit: 0
+warnings (dòng ‣):
+0
+$ make -n appliance (parse)
+bash tools/appliance/validate-conf.sh
+cd tools/appliance && mkosi build

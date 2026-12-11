@@ -154,3 +154,76 @@ size gate, boot qemu KVM + serial health gate) sẽ chạy thật lần đầu s
 sửa — nếu còn lỗi cấu hình mkosi sẽ lộ ở đó, xử lý tiếp theo log. Không có
 rủi ro bảo mật mới: chỉ thay đổi nguồn cài tool build-side trên runner,
 không đổi runtime appliance hay bề mặt mạng.
+
+---
+
+# Phiên 64 — mkosi schema defects: 3 blocker tiếp theo của job `appliance` (GĐ5 mục e)
+
+Câu hỏi: sau khi sửa `pip install mkosi` (Phiên 63), PR #302 sẽ chạy tiếp đến
+`mkosi -U build` — liệu cờ/config của scaffold Phiên 62 có đúng không?
+Phương pháp: clone mkosi (main = v28-devel + tag v20.2 = bản apt noble) đọc
+source, và **chạy thật** `mkosi` trong sandbox Phiên 64 (cài được qua
+git URL — sandbox có pip + venv, kernel 5.10 đủ để parse, không build được).
+
+## Nguồn 1 — mkosi source (main v28~devel + tag v20.2, clone 2026-12-11)
+
+- **OutputFormat enum** (`mkosi/config.py`): `confext, cpio, directory, disk,
+  esp, none, portable, sysext, tar, uki, oci, oci_archive, addon` — **KHÔNG có
+  `gpt_ext4`** ở cả v20.2 lẫn v28. `disk` ra file `.raw` — đúng ý đồ
+  "raw GPT dd-able" của repo.
+- **Short options** (`short="-…"`): v20.2 = `-d,-r,-m,-t,-o,-O,-p,-E,-T,-a,-i`;
+  v28 thêm `-I` — **không có `-U`** trong cả hai.
+- **`[Host]` → `[Runtime]`**: NEWS.md dòng 208 (mục **v25**): "Renamed
+  `[Host]` section to `[Runtime]` section"; `QemuKvm` giữ làm compat alias của
+  `KVM=` (compat_names).
+- **NEWS v24**: (1) default kernel cmdline `console=ttyS0` bị bỏ — phải tự
+  khai (config repo đã có `console=ttyS0,115200`); (2) "We now use
+  `virtconsole` to provide the serial console when booting with qemu" → nếu
+  health gate không thấy output trên ttyS0 lần boot đầu, thêm `console=hvc0`
+  và đo lại.
+
+## Nguồn 2 — thực chạy trong sandbox Phiên 64
+
+```
+$ python3 -m mkosi --version      # sau pip install git+https://github.com/systemd/mkosi.git
+mkosi 28~devel
+$ mkosi -U summary
+mkosi: error: unrecognized arguments: -U          # exit 2
+$ cd tools/appliance && mkosi summary   # config gốc (Format=gpt_ext4)
+‣ 'gpt_ext4' is not a valid OutputFormat          # exit 1
+$ # sau khi sửa (PR #306): mkosi summary
+summary exit: 0, warnings (dòng ‣): 0             # parse sạch v28
+```
+Sửa config xong mkosi vẫn còn 4 deprecation warning nếu giữ vị trí cũ
+(Bootable/CacheDirectory trong [Output], QemuKvm trong [Host]) → migrate luôn.
+
+## Erratum (sửa record Phiên 63)
+
+mkosi trên Ubuntu **noble = 20.2-1** — nguồn: manpages.ubuntu.com
+(man1/mkosi.1, "Provided by: mkosi (Version: 20.2-1)"). Phiên 63 ghi "24.3"
+thiếu nguồn, sai. Hệ quả: apt noble cách yêu cầu v25+ của config còn xa hơn
+suy nghĩ ban đầu → khuyến nghị pip-from-git (giữ nguyên) càng chắc.
+
+## Đã xử lý trong phiên (PR #306, merge `1cca156`, Closes #305)
+
+1. `mkosi.conf`: `Format=disk` + migrate sections (Bootable→[Content],
+   CacheDirectory→[Build], [Host] QemuKvm→[Runtime] KVM) + comment nguồn.
+2. `Makefile`: bỏ cờ `-U` (2 target); `make appliance` chạy guard trước.
+3. `tools/appliance/validate-conf.sh` (mới): guard M1–M4 + `--self-test`
+   (4 negative controls; học từ chính bug của nó: regex phải chặt để không
+   false-positive trên văn bản chứa cả "mkosi" và "-U", và phải loại
+   BASH_SOURCE khỏi danh sách quét vì sample nằm trong source).
+4. README appliance + docs/appliance.md: đồng bộ (disk/git-URL, bỏ -U).
+5. PR #302: comment follow-up cho owner — 3 dòng workflow cần sửa
+   (pip git-URL, bỏ `-U` ×2); workflow là file G7, không tự sửa.
+
+## Còn lại cho owner / phiên sau
+
+- PR #302: owner sửa 3 dòng workflow + approve G7 (cả #303) → CI job
+  `appliance` chạy thật lần đầu → các step build/boot/serial gate theo log
+  (lỗi kế tiếp nếu có sẽ lộ ở mkosi build Debian bookworm qua apt — mạng
+  runner OK; userns fallback OK theo runner linux).
+- Boot-gate serial: thử `console=ttyS0,115200` trước; không ra thì thêm
+  `console=hvc0` (Nguồn 1 — v24 virtconsole).
+- Kết luận: không có rủi ro bảo mật mới — toàn bộ là schema/flag build-side;
+  guard không quét `.github/workflows/**` (G7), đã ghi trong decision-log #305.
