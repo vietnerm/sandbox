@@ -25,13 +25,14 @@ console:
 
 # GĐ5 Appliance OS (owner mở 2026-12-11, #294 hướng A): mkosi image
 # ≤ 300 MB boot vào user `lab` — control plane + console tự chạy (lingering).
-# Builder cần Linux userns + bubblewrap + mkosi (pip) + openssl; máy dev
+# Builder cần Linux userns + bubblewrap + mkosi (cài từ git URL — issue #305) + openssl; máy dev
 # không build được → blocked-on-dev-env, CI job `appliance` chạy thật.
 appliance: build minictd console
-	cd tools/appliance && mkosi -U build
+	bash tools/appliance/validate-conf.sh
+	cd tools/appliance && mkosi build
 
 appliance-boot: appliance
-	cd tools/appliance && mkosi -U qemu
+	cd tools/appliance && mkosi qemu
 
 rootfs:
 	bash sandbox/mkrootfs.sh rootfs
