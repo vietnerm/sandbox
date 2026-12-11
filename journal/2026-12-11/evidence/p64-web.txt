@@ -1,0 +1,18 @@
+make -C sandbox
+make[1]: Entering directory '/home/z/my-project/sandbox/sandbox'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/home/z/my-project/sandbox/sandbox'
+bash sandbox/mkrootfs.sh rootfs
+rootfs 'rootfs' already exists, skipping (rm -rf it to rebuild)
+bash tests/test_web.sh
+=== minict web tests (2026-12-11 17:12:15) — port 19789 ===
+WEB1  httpd inside sandbox answers 200 with marker             PASS
+WEB2  listener is loopback-only (no 0.0.0.0 bind)              PASS
+WEB3  path traversal cannot read host /etc/passwd              PASS
+WEB4  probe in instance rootfs served; host cwd is not         PASS
+WEB5  missing file -> 404, server stays alive                  PASS
+WEB8  symlink to ATTACKER host socket -> zero leak             PASS
+WEB7  symlink at socket path -> proxy refuses (no follow)      PASS
+WEB9  resolver: ancestor symlink blocked, positive control     PASS
+WEB6  down closes port and leaves no processes                 PASS
+=== summary: PASS=9 FAIL=0 ===

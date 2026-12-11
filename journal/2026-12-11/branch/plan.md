@@ -81,3 +81,42 @@ Owner nhắn trực tiếp 2026-12-11: **"anh nghĩ là phân tích và làm lu�
 4. Kỳ vọng cuối: remote = `main` + 2 nhánh G7 của owner + owner KEEP.
 
 > Không gộp/xoá gì ở MODE=plan — mọi thực thi chờ Pha E.
+
+
+---
+
+# Branch Plan — 2026-12-11 (SBG MODE=plan, Phiên 64 — cron 2026-12-12 01:00 +08)
+
+> SBG `MODE=plan` lúc bắt đầu Phiên 64, `date -u +%F` = 2026-12-11 (phiên thứ 3
+> trong ngày — §10). main `f2013a7` (Phiên 63 close-out, PR #304 squash).
+> Halt check (§0.6): CI main @ `f2013a7` 4/4 success — xanh; 0 issue
+> security p0 mở; host baseline unchanged → **không halt**.
+
+## Thu thập (SBG §2)
+
+- Remote: `main` `f2013a7`, `feat/appliance-gd5-ci-job` `6fe1887` (PR #302 —
+  head không đổi sau Phiên 63), `feat/gd5-current-phase-prompt` `2bacb58`
+  (PR #303 — không đổi), `fix/console-utf8-files-stage1` `98230bf` (owner).
+- PR mở: #302 (CI ĐỎ — root-cause đã audit Phiên 63 + follow-up Phiên 64),
+  #303 (CI xanh, G7 chờ owner). **0 review mới** của owner.
+- Nhánh kế hoạch thêm trong phiên: `fix/appliance-mkosi-schema` (PR fix cho
+  issue #305 — không file G7).
+
+## Quyết định
+
+| branch | PR | CI | quyết định | lý do |
+|---|---|---|---|---|
+| feat/appliance-gd5-ci-job | #302 | ĐỎ (chưa re-run trên head cũ) | **KEEP** | PR của người (§0.4) + G7; đã audit + 2 comment SIA (root-cause pip + follow-up cờ -U/gpt_ext4); owner cần sửa 3 dòng workflow; xem lại khi owner push/approve |
+| feat/gd5-current-phase-prompt | #303 | xanh `2bacb58` | **KEEP** | PR của người (§0.4) + G7 (`PROMPT.MD`) chờ owner review; G1/G2/G5 PASS |
+| fix/console-utf8-files-stage1 | không PR | n/a | **KEEP** | nhánh owner (§0.4, `98230bf`) |
+| fix/appliance-mkosi-schema (nhánh Phiên 64) | #306 | sẽ chạy | MERGE theo kế hoạch | Closes #305; không file G7; SCR/SIA đầy đủ |
+| chore/ledger-2026-12-11-p64 (nhánh Phiên 64) | sẽ mở | sẽ chạy | MERGE theo kế hoạch | journal/docs-only → miễn G3/G4/G6 |
+
+## MODE=apply (Pha E, dự kiến)
+
+1. MERGE #306 (squash) sau CI xanh — fix mkosi schema + guard (Closes #305).
+2. MERGE PR ledger (squash) — journal Phiên 64 + cve/p64 + evidence/p64 + ledger.
+3. KHÔNG merge #302/#303 (G7). DELETE_MERGED 2 nhánh phiên sau merge.
+4. Kỳ vọng cuối: remote = `main` + 2 nhánh G7 owner + owner KEEP.
+
+> Không gộp/xoá gì ở MODE=plan — mọi thực thi chờ Pha E.
