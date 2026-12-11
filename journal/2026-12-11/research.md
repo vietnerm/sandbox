@@ -83,3 +83,74 @@
 Nguồn đều là cơ chế đã biết (mkosi/apt/Debian); image appliance không mở bề
 mặt mạng mới (minictd bind 127.0.0.1, console static không token nhưng cùng
 listener đã audit D-series). Không mở issue `type:security`.
+
+---
+
+# Phiên 63 — Cài mkosi kiểu gì? Root cause CI đỏ PR #302 (GĐ5 mục e)
+
+Câu hỏi thực tế: job `appliance` (PR #302) đỏ ngay step "install mkosi + qemu"
+với `python3 -m pip install --user --break-system-packages mkosi` →
+`ERROR: Could not find a version that satisfies the requirement mkosi (from
+versions: none)`. Cần chẩn đoán và phương án sửa đúng cho workflow CI.
+
+## Nguồn 1 — systemd/mkosi README (github.com/systemd/mkosi, fetch 2026-12-11)
+
+mkosi **không phân phối qua PyPI** (error "from versions: none" khớp). Trang
+chính thức liệt kê các cách cài hợp lệ:
+
+1. **Package manager của distro** (yêu cầu mkosi ≥ v16): Ubuntu 24.04 noble
+   có package `mkosi` riêng (Launchpad: source `mkosi` trong noble).
+2. **Chạy thẳng từ repo git**: clone systemd/mkosi + symlink shim `bin/mkosi`
+   vào `~/.local/bin` (kèm các companion `mkosi-sandbox`, `mkosi-initrd`,
+   `mkosi-addon`).
+3. **pipx/pip từ git URL** (không phải PyPI): `pipx install
+   git+https://github.com/systemd/mkosi.git` — tương đương venv
+   `pip install git+https://github.com/systemd/mkosi.git`.
+4. **Zipapp**: `tools/generate-zipapp.sh` → `builddir/mkosi` chạy được mọi nơi
+   (python self-contained).
+
+Ngoài ra: **OBS upstream repos** cho Debian/Ubuntu — package build từ latest
+main, enable repo rồi `apt install mkosi`.
+
+## Nguồn 2 — Ubuntu noble (Launchpad + manpages.ubuntu.com)
+
+noble có package `mkosi` (trang man `mkosi.1` của noble tồn tại) — apt cài
+được nhưng **thấp hơn yêu cầu "mkosi v25+" mà `tools/appliance/mkosi.conf`
+và README appliance ghi rõ**. Nếu dùng apt: phải verify `mkosi -U build`
+thật trên đúng phiên bản đó trước khi tin config chạy.
+
+## Đối chiếu với config Phiên 62
+
+- `mkosi.conf` dùng `[Distribution]/[Output] Format=gpt_ext4 + Bootable/
+  [Content] Packages + KernelCommandLine/[Host] QemuKvm` — schema hiện đại;
+  comment file ghi "mkosi v25+" (pattern từ systemd/mkosi repo).
+- Kết luận: nguồn cài phải cho ra **v25+** → pip-from-git (latest v27.x) là
+  khớp nhất; apt noble (24.3) rủi ro lệch schema directive giữa các bản.
+
+## Khuyến nghị cho PR #302 (theo thứ tự ưu tiên)
+
+1. **pip từ git URL** (1 dòng sửa, giữ quyền user):
+   `python3 -m pip install --user --break-system-packages "mkosi @ git+https://github.com/systemd/mkosi.git"`
+   — đúng latest, khớp v25+, không thêm repo/key phụ.
+2. **OBS upstream repo** — apt từ repo upstream của dự án: version ổn định,
+   nhưng thêm bước enable repo + key trên runner.
+3. **`sudo apt-get install -y mkosi`** — đơn giản nhất, noble có 24.3, nhưng
+   lệch yêu cầu v25+ → chỉ dùng nếu config được hạ tương thích/verify thật.
+
+## Side-findings khi audit PR #302
+
+- `tools/appliance/README.md` dòng "mkosi (pip install mkosi)" — **stale**,
+  giả định PyPI lan từ scaffold Phiên 62; nên sửa cùng PR fix workflow.
+- Body PR #302 ghi "Closes #300" — #300 đã được đóng bởi PR #301; GitHub sẽ
+  không tự làm gì nhưng nên đổi "refs #300" cho chính xác.
+- Log CI còn warning `Restore cache failed … go.sum` (setup-go `cache: true`
+  mà root không có go.sum) — vô hại với kết quả, sửa khi tiện.
+
+## Kết luận
+
+Root cause duy nhất của G2 đỏ: cài mkosi từ nhầm nguồn (PyPI đã bỏ mkosi).
+Sửa 1 dòng step install là đủ để step đó xanh; các step sau (`mkosi -U build`,
+size gate, boot qemu KVM + serial health gate) sẽ chạy thật lần đầu sau khi
+sửa — nếu còn lỗi cấu hình mkosi sẽ lộ ở đó, xử lý tiếp theo log. Không có
+rủi ro bảo mật mới: chỉ thay đổi nguồn cài tool build-side trên runner,
+không đổi runtime appliance hay bề mặt mạng.
