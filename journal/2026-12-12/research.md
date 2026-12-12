@@ -80,3 +80,52 @@ tự spawn `serial-getty@hvc0.service`.
 (Cả hai chủ đề là research-only cho GĐ5(e) chờ owner merge #302 — không mở PR code
 ngày hôm nay vì không build/boot được mkosi trên máy dev; chi tiết đã sẵn sàng để
 áp dụng ngay khi job CI chạy thật.)
+
+
+---
+
+# Research — 2026-12-12 (Phiên 66) — systemd-repart: slot B lúc build (chuẩn bị migration sysupdate)
+
+Vì sao: kế hoạch p65 — nếu owner vẫn im lặng, research `systemd-repart` để chuẩn bị
+migration sysupdate (khi appliance rebase trixie): partition slot B phải **tồn tại
+sẵn lúc build** (p65 Nguồn 1: sysupdate không tự tạo partition).
+
+**Nguồn 1 — mkosi.1.md (main, v26-era, raw.githubusercontent.com/systemd/mkosi)**:
+- Output `disk` được sinh **qua systemd-repart** từ trước (issue #1228 "Switching to
+  systemd-repart", 10/2022) — mkosi tự chạy repart với `--root=<image-root>` ở cuối
+  build. Định nghĩa partition của agent đặt qua setting **`RepartDirectories=`** hoặc
+  thư mục **`mkosi.repart/`** ngay tại repo; khi có thư mục này, mkosi bỏ default
+  (`00-esp.conf` bootable + root) và dùng trọn bộ của mình → thêm slot B là **drop-in
+  config**, không đụng logic build.
+- Verity: mkosi parse roothash từ JSON output của repart rồi nhúng vào UKI cmdline.
+
+**Nguồn 2 — nixcademy "NixOS OTA with systemd-sysupdate"** (appliance dùng nguyên
+pattern repart+sysupdate; repo mẫu applicative-systems/nixos-appliance-ota-update):
+- Pattern slot B: một partition placeholder **`_empty`** (`Type=linux-generic`,
+  `SizeMinBytes=SizeMaxBytes=<root-size>`, `SplitName=-`) đặt **trước** partition
+  chính → lần update đầu, sysupdate ghi đè placeholder thành slot B.
+- Partition label mang version (`Label="…_@v"`) + sysupdate `Target.Type=partition`,
+  `InstancesMax=2` (A+B), `ReadOnly=yes`, `MatchPattern` khớp label.
+
+**Nguồn 3 — mkosi issue #2024** (đọc lại với bối cảnh repart): A/B sysupdate cần UKI
+biết boot partition nào — roothash/usrhash trên cmdline; hạn chế: `KernelCommandLine=`
+tĩnh của mkosi không encode được roothash theo slot → với minict (không UKI, grub +
+kernel của Debian), dùng **GPT auto-discovery** (`Type=root`, systemd gpt-auto) hoặc
+loader entry theo label thay vì `root=` cố định.
+
+**Nguồn 4 — repart.d(5) (man7)** + systemd.io/BUILDING_IMAGES: repart chạy được
+**unprivileged** khi build image cùng owner files ("as an unprivileged user to build
+an image of files and directories owned by the same user") — khớp ràng buộc rootless
+của minict; systemd.io khuyến nghị image-safe build (keys sinh trên máy boot đầu).
+
+**Kết luận áp dụng cho minict (khi migrate trixie/sysupdate)**:
+1. Drop-in `tools/appliance/mkosi.repart/`: `00-esp.conf` + `10-root.conf` (label
+   `minictos_@v`, `Type=root`, squashfs/ext4, `Minimize=off`) + `15-empty.conf`
+   (placeholder đúng cỡ root, `SplitName=-`) — chuẩn hoá 3-file, giữ Format=disk.
+2. **Cẩn trọng size gate ≤ 300 MB**: placeholder `_empty` làm stat-size ảnh raw phình
+   gấp ~2 (nếu image không sparse). Phải kiểm sparse-mâcement của repart (mặc định
+   ghi sparse) và **đo `du --block-size=1` + `stat` cả hai** khi tick DoD (g); nếu
+   không sparse → chỉ bật slot B khi budget disk nới, hoặc slot B size = bundle
+   (không phải full root).
+3. Chưa làm hôm nay: mkosi trên main vẫn bookworm (không sysupdate) — `mkosi.repart/`
+   chỉ có giá trị sau khi rebase trixie; ghi làm TODO trong kế hoạch GĐ5 sau (e).

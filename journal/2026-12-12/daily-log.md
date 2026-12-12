@@ -92,3 +92,74 @@ Research   : systemd-sysupdate (bookworm không có → script A/B bắt buộc;
 Daily-log  : journal/2026-12-12/daily-log.md
 Trạng thái : GĐ5 (e) BLOCKED-ON-OWNER — vòng §11 trơn, research-only ngày hôm nay (DAY PASS)
 ================================
+
+## Phiên 66 — Orchestrator (PROMPT.MD §11, cron 2026-12-13 01:00 +08)
+
+> `date -u +%F` = 2026-12-12 → cùng thư mục Phiên 65 (§10). Bắt đầu từ main
+> `fb8b926` (Phiên 65 close-out).
+
+### Pha A — Đồng bộ + kế hoạch nhánh
+
+- Sync: main ff-only `fb8b926` (0 commit mới trên remote so với cuối Phiên 65);
+  PR mở: #302 (head `6fe1887`), #303 (head `2bacb58`) — 0 thay đổi, 0 review
+  owner; issue mở: #279, #8 — 0 thay đổi; CI main 4/4 success → SBG MODE=plan
+  không halt. plan.md: addendum Phiên 66 (quyết định KEEP không đổi, verdict
+  mang sang — head SHA rỗng diff từ Phiên 65).
+
+### Pha B/C — PR đang mở (audit — KHÔNG merge: G7)
+
+- Head #302/#303 không đổi; CI trên head không đổi (#302 appliance failure —
+  chờ owner sửa 3 dòng workflow; #303 5/5 xanh chờ approve). 0 comment mới
+  (không có dữ kiện mới). Pha C: 0 merge.
+
+### Pha D — Research + CVE + validation (0 code PR — GĐ5(e) chờ owner)
+
+- **Research systemd-repart slot-B lúc build** (`research.md` Phiên 66):
+  mkosi output `disk` đã chạy repart từ trước (issue #1228) — slot B là drop-in
+  `mkosi.repart/` (`RepartDirectories=`), 3-file chuẩn (00-esp + 10-root label
+  `minictos_@v` + 15-empty placeholder đúng cỡ root — nixcademy pattern);
+  sysupdate `InstancesMax=2` + MatchPattern theo label; A/B cần GPT
+  auto-discovery thay `root=` tĩnh (mkosi #2024); repart build được
+  **unprivileged** (repart.d(5)) — khớp rootless; **cẩn trọng**: placeholder
+  `_empty` phình stat-size ảnh ~2× nếu không sparse → phải đo `du` + `stat`
+  khi tick DoD (g), gate ≤ 300 MB.
+- CVE daily (Bước 6): cve-check 23 entry toàn watchlist **0 NEW**; cve-kernel
+  14 entry (toàn watchlist), discovery 2 ngày **0 hit** — identical p65
+  (`cve/p66.md|.json`, `cve/p66-kernel.md|.json`); không mở issue security.
+- Validation (Bước 7): escape 10 suites **136 PASS/13 SKIP/0 FAIL** — raw
+  identical p65 (chỉ timestamp) `evidence/p66-escape.txt`; web **9/9**
+  (`evidence/p66-web.txt`); host baseline **unchanged lần 8 liên tiếp**
+  (passwd `21d5de2d…`, bash `223fe856…`, sudo `50d54256…`) + listeners 6 port
+  infra (`evidence/p66-host-baseline.txt`).
+- Monitor: #279 — 0 run `ci` mới trên main từ `fb8b926`, 8/8 success; #8 —
+  0 thay đổi advisory.
+
+### Pha E — SBG MODE=apply
+
+- MERGE: 0. DROP: 0. DELETE_MERGED: 0 (không nhánh nào gộp hôm nay ngoài
+  chính nhánh ledger này). Remote kỳ vọng: `main` + 3 nhánh KEEP.
+- Nhánh `chore/ledger-2026-12-12-p66`: journal Phiên 66 (plan addendum/
+  research addendum/cve p66×4/evidence p66×3/daily-log) + ledger +1 dòng →
+  PR → CI → squash → xoá → verify CI main (kết quả thật ghi trong ledger).
+
+### Kế hoạch phiên sau
+
+- Như Phiên 65: chờ owner (#302 3 dòng workflow + G7 #302/#303). Sau merge
+  #302: job `appliance` lần đầu — log-first; boot-gate fallback `console=ttyS0`
+  (research p65); đo size ≤ 300 MB; tick DoD (g).
+- Research tiếp (nếu vẫn block-on-owner): sparse-behaviour của repart placeholder
+  (`15-empty.conf`) — xác thực bằng cách build thử image none+repart-definitions
+  trên máy dev (không cần KVM/bwrap cho bước repart) nếu mkosi zipapp khả dụng;
+  hoặc quay về monitor thuần nếu không chạy được.
+
+=== SDDA REPORT — 2026-12-12 (Phiên 66, orchestrator) ===
+Issue xử lý : 0 issue mới; #279/#8 monitor 0 thay đổi
+PR mở      : #302 — CI: appliance failure (chờ owner) — G7 KEEP; #303 — CI: 5/5 — G7 chờ owner approve
+CVE check  : 0 CVE mới (cve-check 23 entry; cve-kernel 14 entry, discovery 0 hit)
+Escape test: PASS (136/13/0 — raw identical p65)
+Host       : unchanged lần 8 (listeners 6 port infra)
+Perf       : không chạm runtime (research-only)
+Research   : systemd-repart slot-B drop-in (mkosi.repart/ 3-file; InstancesMax=2; sparse size-gate caveat)
+Daily-log  : journal/2026-12-12/daily-log.md
+Trạng thái : GĐ5 (e) BLOCKED-ON-OWNER — vòng §11 trơn (DAY PASS)
+================================
