@@ -27,3 +27,17 @@ Sync tại `fbd8fe5` (Phiên 64 close-out + fix mkosi schema #306 đã merge). M
 
 Remote: `main` + 3 nhánh KEEP (như bảng). PR ledger Phiên 65 (`chore/ledger…p65`)
 squash rồi nhánh tự xoá.
+
+
+---
+
+## Addendum Phiên 66 — SBG MODE=plan (cron 01:00 +08, cùng ngày 2026-12-12)
+
+Re-sync tại main `fb8b926` (Phiên 65 close-out, CI main 4/4 success). Head #302
+(`6fe1887`) / #303 (`2bacb58`) **không đổi**, 0 review owner mới; #279/#8 0 thay
+đổi; remote: `main` + 3 nhánh KEEP như bảng trên. → Không halt, quyết định
+**KHÔNG đổi**: #302 KEEP (G7 + CI appliance đỏ — 3 dòng workflow chờ owner),
+#303 KEEP (G7 chờ approve), fix/console-utf8 KEEP (owner). Verdict mang sang
+(head SHA rỗng diff từ Phiên 65). Pha C: 0 merge. Plan Phiên 66: research
+systemd-repart (slot B lúc build — chuẩn bị migration sysupdate theo p65) +
+CVE daily p66 + validation p66 + close-out ledger p66.
