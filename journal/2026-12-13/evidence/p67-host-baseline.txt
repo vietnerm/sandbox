@@ -1,0 +1,14 @@
+## Host baseline p67 — 2026-12-13T16:44:20Z
+## passwd/bash/sudo hashes (expect unchanged lan 8: passwd 21d5de2d..., bash 223fe856..., sudo 50d54256...)
+passwd -> 21d5de2dc39f2ceb
+bash -> 223fe8564b60636b
+sudo -> 50d54256a2a8b26e
+## shadow readable?
+DENIED (expected: container)
+## listening ports
+*:81
+0.0.0.0:19005
+0.0.0.0:19006
+127.0.0.1:12600
+127.0.0.1:12700
+127.0.0.1:19001
