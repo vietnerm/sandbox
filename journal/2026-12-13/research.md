@@ -67,3 +67,56 @@ du --apparent-size     : 2048.0 MB
 4. Không rủi ro bảo mật mới: toàn bộ build-side measurement + runtime
    partition growth là pattern chuẩn systemd (repart first-boot), không mở
    bề mặt mạng, không đụng rootless runtime của minict.
+
+---
+
+# Phiên 68 — First-boot repart khả thi trên bookworm? (unit + package filelist)
+
+Câu hỏi (kế hoạch p67): pattern A/B first-boot qua `systemd-repart.service`
++ `/usr/lib/repart.d/` chạy được trên Debian **bookworm** không — p65 đã chốt
+bookworm thiếu **sysupdate**; repart thì sao?
+
+## Nguồn 1 — Debian bookworm filelist package `systemd` (252.39, packages.debian.org)
+
+`/bookworm/amd64/systemd/filelist` có:
+- **`/bin/systemd-repart`** — binary có mặt trong package systemd mặc định
+  (không cần systemd-container như trixie-sysupdate case p65);
+- `/lib/systemd/system/systemd-repart.service` + wants vào **cả**
+  `initrd-root-fs.target.wants` lẫn `sysinit.target.wants`;
+- `man/man5/repart.d.5.gz` + `man/man8/systemd-repart.8.gz`.
+→ **Erratum/supplement p65**: bookworm thiếu **sysupdate** (đúng), nhưng có
+đủ **repart** — mảnh partition-logic của A/B vẫn dùng được native.
+
+## Nguồn 2 — unit `systemd-repart.service` của bookworm (sources.debian.org 252.39-1~deb12u2)
+
+- `DefaultDependencies=no`, `After=initrd-usr-fs.target`,
+  `Before=initrd-root-fs.target` — unit **hướng initrd** (window root CHƯA
+  mount — copy block an toàn); `ConditionDirectoryNotEmpty=|/usr/lib/repart.d`
+  (+ sysroot/sysusr variant) + `ConditionVirtualization=!container`;
+  `ExecStart=/usr/bin/systemd-repart --dry-run=no` — không truyền --root:
+  repart tự định vị root block device (exit 76 nếu không tìm thấy — unit
+  SuccessExitStatus xử lý, có sẵn SuccessExitStatus=77 cho no-GPT).
+- Hệ quả: nếu appliance dùng **systemd-initrd** (mkosi `Bootable=yes` +
+  mkosi-initrd), drop-in `/usr/lib/repart.d/10-root-b.conf`
+  (`Type=root`, `CopyBlocks=auto`, `Weight`/`SizeMinBytes` full slot) được
+  xử lý trong window an toàn → clone slot A→B trước mount.
+- Nếu initrd là initramfs-tools (không có systemd): repart không chạy được ở
+  initrd → 2 fallback: (i) `appliance-update.sh` tự tạo partition + dd clone
+  + fsck verify ở lần update đầu (live-copy của root đang mount — rủi ro
+  inconsistent, mitigate bằng fsck slot B + boot-test; run như root qua
+  systemd system unit — rootless constraint là cho runtime minict, không
+  chặn tool bảo trì appliance); (ii) systemd-initrd cho riêng bước này.
+- **Verify khi job `appliance` chạy thật (log-first)**: kiểm initrd mkosi
+  sinh ra có `/usr/bin/systemd-repart` không; thiếu thì thêm package/bin
+  vào `mkosi.initrd/` config. Drop-in runtime đặt vào image qua
+  `mkosi.extra/usr/lib/repart.d/` (mkosi.repart/ là build-time, khác).
+
+## Kết luận + áp dụng
+
+- **p67 pattern giữ nguyên, giờ được phép trên bookworm**: build-time chỉ
+  root slot A + ESP (slot B nhỏ/không) → first-boot repart clone → update
+  script ghi slot B bằng dd. sysupdate vẫn không có trên bookworm → script
+  A/B tự viết vẫn cần (D74 giữ nguyên), nhưng phần partition-handling thì
+  ủy quyền cho repart thay vì sfdisk tự viết.
+- Câu trả lời hai phép thử manifest §3: pattern này làm appliance boot được
+  + update được với layout chuẩn GPT; không thêm bề mặt mạng.
