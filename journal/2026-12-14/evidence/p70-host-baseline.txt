@@ -1,0 +1,14 @@
+## Host baseline p70 — 2026-12-14T17:15:21Z
+## passwd/bash/sudo hashes (pin mới D93 p69: passwd 23f61ac8..., bash 9c5c8755..., sudo ca45d302...)
+passwd -> 23f61ac82566f45d
+bash -> 9c5c87555c7f6864
+sudo -> ca45d302ab34ce17
+## shadow readable?
+DENIED (expected: container)
+## listening ports
+127.0.0.1:12600
+127.0.0.1:19001
+127.0.0.1:12700
+0.0.0.0:19005
+0.0.0.0:19006
+*:81
