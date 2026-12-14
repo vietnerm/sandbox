@@ -83,3 +83,112 @@ cho B (không symlink) để kiểm soát `CopyBlocks=auto` + padding.
 **Áp dụng cho minict**: giữ nguyên BLOCKED-ON-OWNER — thiết kế A/B đã đủ chặt
 (3 nguồn upstream v252 khớp nhau), chờ merge #302 thì verify log-first; khi
 đó tick DoD (g) bằng stat+du và xác nhận initrd-repart.
+
+## Phiên 70 — `--size=auto` + padding (repart v252 code) + mkosi v20.2 disk build; erratum cho hướng first-boot của p69
+
+**Vấn đề**: p69 thiết kế "không-ship-B" còn 2 điều kiện chưa chốt: (a) `--size=auto`
+của systemd-repart có tính `PaddingMinBytes=` vào tổng disk không (điều kiện chừa
+free space 50/50 cho slot B); (b) giả định "initrd có systemd-repart thì clone
+tự chạy" chưa được kiểm chứng ở mức code. Đồng thời cần xác nhận hành vi của
+mkosi **v20.2** (phiên bản owner dùng trên noble) khi `Format=disk`.
+
+**Nguồn mới (3)**:
+1. man `systemd-repart.xml` tag v252 (raw.githubusercontent.com/…/v252/man/systemd-repart.xml)
+2. `src/partition/repart.c` tag v252 (repo tải về local, 5977 dòng — đường dẫn
+   v252 là `src/partition/`, chưa phải `src/repart/` như v28)
+3. mkosi `v20.2` `mkosi/__init__.py` (repo tải về local, 3612 dòng)
+
+**(a) `--size=auto` CÓ tính padding — chứng minh bằng code v252**:
+- `determine_auto_size()` (repart.c:5734): `sum = round_up(GPT_METADATA_SIZE
+  (1044 KiB), 4096)` + `Σ partition_min_size_with_padding(c, p)` cho mọi
+  partition chưa `dropped`.
+- `partition_min_size_with_padding()` (:467) = `partition_min_size() +
+  partition_min_padding()` — `partition_min_padding()` (:459) trả về
+  `padding_min` nếu cấu hình (= `PaddingMinBytes=`), mặc định 0.
+- `partition_min_size()` (:404) = `MAX(size_min, HARD_MIN_SIZE, copy_blocks_size
+  (partition mới), fs minimal nếu Format=)`.
+→ **Công thức build-time**: `disk = 1M GPT + Σ(SizeMinBytes + PaddingMinBytes)`
+  (round 4K). Đặt A `SizeMinBytes=2G PaddingMinBytes=2G` → disk ≈ 4G + GPT,
+  trailing free đúng 2G cho B. ✓ Thiết kế 50/50 khả thi, không cần override
+  tổng size.
+
+**(b) ERRATUM quan trọng — `CopyBlocks=auto` KHÔNG clone được trong initrd
+window của v252**:
+- `resolve_copy_blocks_auto()` (repart.c:4702): nguồn `auto` được tìm bằng
+  `find_backing_devno("/", root, …)` cho type root — **chỉ "/"**, không
+  `/sysroot` (arg_root chỉ có khi truyền `--root=`); `--root=` mode thì refuse
+  EPERM (khớp p67); không `--root=`/`--image=` → `restrict_devno = -1` (free).
+- Unit `systemd-repart.service` v252 chạy **Before=initrd-root-fs.target** —
+  tức TRƯỚC khi /sysroot được mount làm root; lúc đó "/" của môi trường initrd
+  là tmpfs initrd, KHÔNG backed bởi partition GPT root trên disk → blkid không
+  tìm được GPT type UUID → resolve FAIL.
+→ **p69 ghi "không cần script tự viết nếu initrd có systemd-repart" là SAI cho
+  v252-initrd**: clone qua initrd-repart chết ở source resolution, bất kể
+  initrd có binary hay không.
+
+**Thiết kế v2 — clone chạy ở ROOT runtime, không initrd** (thay hướng p68/p69):
+- Ship trong image (qua `mkosi.extra/`) 3 file:
+  1. `usr/lib/repart.d/60-root-a.conf` — `[Partition] Type=root` (definition
+     RỖNG ràng buộc, đúng thứ tự filename TRƯỚC file B) — matching v252: "first
+     definition file with the same type UUID" gán cho partition A hiện có →
+     no-op (A tồn tại, không size_min → không grow);
+  2. `usr/lib/repart.d/70-root-b.conf` — `[Partition] Type=root
+     CopyBlocks=auto` (không SizeMinBytes → min = copy_blocks_size = kích thước
+     A; tạo trong free area trailing);
+  3. `usr/lib/systemd/system/repart-slot-b.service` — one-shot
+     `After=local-fs.target` (root context, KHÔNG initrd-oriented):
+     `ExecStart=systemd-repart --dry-run=no`; enable qua `mkosi.postinst`.
+- Tại sao phải CÓ definition A: nếu runtime chỉ có 1 definition root-type (B),
+  theo matching algorithm của man v252 definition đó sẽ gán cho **A hiện có**
+  (chỉ grow, không tạo gì) → B KHÔNG BAO GIỜ được tạo. 2 definition đúng thứ tự
+  = điều kiện bắt buộc.
+- Root runtime: "/" = partition A mount → `find_backing_devno("/")` resolve
+  đúng A; repart viết lại GPT giữ nguyên A + thêm B trong free area; copy ghi
+  trước khi update table (atomic, p69) → an toàn cho root đang chạy.
+- Idempotent: boot 2 — A→60, B→70 (B tồn tại, no-op) → service không làm gì.
+- Bonus: **bỏ luôn câu hỏi "initrd có systemd-repart?" của p68** — clone chạy
+  từ root FS (systemd 252 có sẵn binary + unit tự viết), script tự dd+fsck
+  (p68 fallback) hạ xuống phương án C.
+
+**(c) mkosi v20.2 `Format=disk` — xác nhận bằng source**:
+- `make_image()` (mkosi202.py:2570): `systemd-repart --empty=allow
+  --size=auto --dry-run=no --offline=<yes/no> --seed … <staging/output.img>`
+  (+`--empty=create` nếu output chưa tồn tại), definitions =
+  `config.repart_dirs` (tức `mkosi.repart/`) + bind `--root context.root`
+  (:2709) → CopyFiles trong definition resolve từ rootfs tree mkosi chuẩn bị.
+- **KHÔNG có config ghi đè tổng size** (`--size=`/`OutputSize` không tồn tại
+  trong v20.2 — `config.runtime_size` chỉ dùng lúc `mkosi boot`, :3122) → chừa
+  free space BẮT BUỘC qua `PaddingMinBytes=` trong definition.
+- **v20.2 yêu cầu systemd-repart ≥ 254 trên build host** (:2190
+  `check_systemd_tool(... version="254")`) — noble (systemd 255) OK; ảnh runtime
+  dùng repart 252 (bookworm) là chuyện khác, đã verify keys ở p69.
+- Template default khi KHÔNG có `mkosi.repart/`: `00-esp.conf` (ESP 512M,
+  `CopyFiles=/efi:/ CopyFiles=/boot:/`) + `10-root.conf` (`Type=root
+  Format=<fs của distro> CopyFiles=/ Minimize=guess`) → ảnh hiện tại của
+  appliance (main chưa có mkosi.repart) = ảnh MINIMAL không free space.
+  → Khi thêm `mkosi.repart/` PHẢI tự viết lại cả ESP definition (mất default
+  khi repart_dirs được set) + root definition giữ `CopyFiles=/ Format=ext4`,
+  bỏ `Minimize=guess` (dùng SizeMinBytes cố định — tree > 2G thì build fail,
+  log-first sẽ cho biết tree thực).
+
+**Áp dụng cho minict (GĐ5(e))** — checklist cấu hình khi owner merge #302:
+1. `tools/appliance/mkosi.repart/00-esp.conf` (mirror default 512M) +
+   `50-root.conf` (`Type=root Format=ext4 CopyFiles=/ SizeMinBytes=2G
+   PaddingMinBytes=2G`).
+2. `tools/appliance/mkosi.extra/usr/lib/repart.d/60-root-a.conf` + `70-root-b.conf`.
+3. `tools/appliance/mkosi.extra/usr/lib/systemd/system/repart-slot-b.service`
+   (one-shot After=local-fs) + enable trong `mkosi.postinst`.
+4. Size-gate DoD (g): stat + du cả 2 (file disk sparse do `--empty=create`
+   ftruncate — stat ≈ 4.5G, du ≈ A+ESP; gate theo du, ghi cả hai).
+5. Log-first khi job appliance chạy: tree rootfs < 2G? unit clone chạy OK?
+   `lsblk`/`partx` serial log 2 partition root?
+
+**Trade-off**: unit chạy root trên appliance (đã chấp nhận từ p68 — constraint
+rootless áp cho runtime minict, không chặn tool bảo trì); so script-tự-viết:
+repart xử lý alignment/atomic/fs-less raw copy, ít code hơn nhiều; so
+initrd-repart: hoạt động trên v252 (initrd-repart clone không hoạt động trên
+v252 như chứng minh ở (b)).
+
+**Nguồn đã mở**: man systemd-repart.xml v252; repart.c v252 (:404,:459,:467,
+:4702,:4549,:5734); mkosi v20.2 __init__.py (:2190,:2570,:2647,:2709,:2740,:3122);
+tools/appliance/mkosi.conf (main).
