@@ -92,3 +92,141 @@ Build disk mkosi v20.2 trên CI không đặc quyền là **khả thi và là de
 (offline = temp-file + mkfs `--root=` populate, không loop); runtime v252
 không dính flag này; checklist v2 chỉ cần thêm `mtools` + ghim
 `RepartOffline=yes`.
+
+---
+
+## Phiên 72 — Spec cấu hình v2 GĐ5(e) hoàn chỉnh (A/B first-boot, sẵn-sánh-dán khi #302 merge)
+
+Hợp nhất kết luận research p65→p71 thành spec file cụ thể cho `tools/appliance/`.
+Nguyên tắc: **build-time chỉ dùng `mkosi.repart/`** (00-esp + 50-root); **slot B
+chỉ là payload** dưới `mkosi.extra/usr/lib/repart.d/` (60/70) + unit — không
+bao giờ tham gia build (p70); mọi key repart.d là của **systemd-repart v252**
+(bookworm 252.39 — verified p69), bất biến theo image chứ không theo phiên mkosi.
+
+### F1 — `tools/appliance/mkosi.conf` (thêm 1 dòng vào khối [Output] hiện có)
+
+```ini
+[Output]
+# ... Format=disk, OutputDirectory=mkosi.output (giữ nguyên) ...
+# ghim tường minh để build deterministic giữa các runner (p71: default True
+# mkosi 20.x; khai tường minh vô hại và né mode auto chọn nhánh loop):
+RepartOffline=yes
+```
+
+### F2 — `tools/appliance/mkosi.repart/00-esp.conf` (mới)
+
+```ini
+# ESP 512M cố định — mkosi.repart/ hiện diện = THAY toàn bộ default template
+# của mkosi v20.2 (make_disk, __init__.py:2649+) nên phải tự viết đủ 2 file.
+[Partition]
+Type=esp
+Format=vfat
+CopyFiles=/boot:/
+CopyFiles=/efi:/
+SizeMinBytes=512M
+SizeMaxBytes=512M
+```
+
+### F3 — `tools/appliance/mkosi.repart/50-root.conf` (mới) — chìa khoá 50/50
+
+```ini
+# Root A: ext4, toàn bộ rootfs (bao gồm payload F4/F5 đã nằm trong cây root).
+# PaddingMinBytes=2G = chừa đúng 1 khoảng free-space sau A đủ cho B (clone
+# cùng cỡ A). p70: --size=auto tính cả padding → disk = ~1M GPT + 512M ESP
+# + 2G A + 2G padding ≈ 4.5G (sparse), du chỉ ≈ nội dung thật.
+# KHÔNG dùng Minimize=guess (default template) — mâu thuẫn padding cố định.
+[Partition]
+Type=root
+Format=ext4
+CopyFiles=/
+SizeMinBytes=2G
+SizeMaxBytes=2G
+PaddingMinBytes=2G
+```
+
+### F4 — `tools/appliance/mkosi.extra/usr/lib/repart.d/60-root-a.conf` (mới, payload)
+
+```ini
+# Placeholder BẮT BUỘC phải có trước 70 (p70): definitions được khớp vào
+# partition hiện có theo thứ tự lexical — 60 "ngốn" slot A đã tồn tại, nếu
+# không 70-root-b sẽ khớp vào A và chỉ grow, B không bao giờ được tạo.
+[Partition]
+Type=root
+```
+
+### F5 — `tools/appliance/mkosi.extra/usr/lib/repart.d/70-root-b.conf` (mới, payload)
+
+```ini
+# Slot B: tạo lần đầu ở boot đầu tiên, clone nguyên partition "/" đang boot
+# (CopyBlocks=auto → find_backing_devno("/") — p70 erratum: CHỈ chạy đúng ở
+# root runtime, không chạy trong initrd). Boot sau: 60→A, 70→B, no-op.
+[Partition]
+Type=root
+CopyBlocks=auto
+```
+
+### F6 — `tools/appliance/mkosi.extra/usr/lib/systemd/system/repart-slot-b.service` (mới, payload)
+
+```ini
+[Unit]
+Description=Clone root slot A to slot B on first boot (systemd-repart, idempotent)
+# root context (không initrd) — "/" đã là A, find_backing_devno("/") resolve đúng
+After=local-fs.target
+# health timer OnBootSec=1min chạy sau; clone ~250M dữ liệu thật, vài giây
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemd-repart --dry-run=no
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+```
+
+kèm symlink enable: `mkosi.extra/etc/systemd/system/multi-user.target.wants/
+repart-slot-b.service` → `../../usr/lib/systemd/system/repart-slot-b.service`
+(mkosi.extra sao chép nguyên cây vào rootfs; bookworm /usr/bin/systemd-repart
+có sẵn — p68: 252.39 ship binary + unit + man, chỉ thiếu sysupdate).
+
+### F7 — size-gate v2 (sửa step trong ci.yml — **G7**)
+
+```yaml
+- name: appliance image gates (stat = công thức sparse, du = nội dung thật)
+  run: |
+    img=$(ls tools/appliance/mkosi.output/*.raw | head -1)
+    st=$(stat -c %s "$img"); du=$(du -B1 "$img" | cut -f1)
+    echo "stat=$st du=$du"
+    # sparse + padding: stat bám công thức 1M + 512M + 2G + 2G (band ±128M),
+    # du ≤ 300M giữ đúng tinh thần DoD 1 (nội dung nhỏ) — p66/p67: phải đo
+    # CẢ stat lẫn du, không đo một trong hai
+    test "$st" -ge $((4*1024*1024*1024 + 384*1024*1024))
+    test "$st" -le $((4*1024*1024*1024 + 640*1024*1024))
+    test "$du" -le 314572800
+```
+
+### F8 — apt build-host cho step install (sửa cùng PR G7)
+
+`bubblewrap qemu-system-x86` → thêm **`dosfstools` + `mtools`**: mkosi v20.2
+default template (và F2) đều dùng vfat ESP có CopyFiles → host repart v255
+gọi `mkfs.vfat` (dosfstools) + `mcopy` (mtools) ở mode offline (p71: thiếu
+mcopy → `EPROTONOSUPPORT`). e2fsprogs có sẵn trên runner.
+
+### Thứ tự áp dụng + phụ thuộc G7 (D95)
+
+1. #302 merge (owner sửa 3 dòng: pip mkosi git-URL + bỏ `-U` ×2) → job
+   appliance chạy thật lần đầu → **log-first**: xác nhận (a) build offline
+   thành công, (b) boot-gate serial `MINICT-HEALTH: PASS`, (c) size-gate
+   stat-only ≤300M còn PASS ở ảnh minimal (chưa v2).
+2. Sau đó 1 PR duy nhất (G7 vì đụng ci.yml): F1–F6 + F7 + F8 — build v2 →
+   gates mới → boot lại → health PASS → DoD (g) A/B chốt.
+3. Nếu #302 chết ở mkosi version/schema khác v20.2 — F1–F6 vẫn đứng vững
+   (keys là của repart v252; chỉ F8/F7 lệ thuộc mkosi v20.2 default semantics
+   đã verified p70/p71).
+
+### Rủi ro còn mở
+
+- **mcopy không có trên runner** → build chết sớm, rõ ràng, fix bằng F8.
+- **du vượt 300M** nếu kernel+initrd+rootfs phình — đo ở bước log-first,
+  điều chỉnh `SizeMinBytes` (giữ cặp A/padding bằng nhau) chứ không hạ du-gate.
+- `CopyBlocks=auto` resolve lúc first-boot: nếu appliance mount "/" qua
+  path khác `/` (không xảy ra với boot chuẩn) — không áp dụng cho thiết kế này.
