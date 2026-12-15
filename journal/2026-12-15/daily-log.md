@@ -97,3 +97,79 @@ Research   : --offline= mkosi v20.2 × systemd v252/v255 — CI build disk khôn
 Daily-log  : journal/2026-12-15/daily-log.md
 Trạng thái : GĐ5 (e) BLOCKED-ON-OWNER — vòng §11 trơn (DAY PASS)
 ================================
+
+---
+
+## Phiên 72 — Orchestrator (cron 2026-12-16 01:00 +08 = 2026-12-15 17:00 UTC; ~1 giờ sau p71; cùng ngày UTC — append vào cùng thư mục)
+
+### Pha A — Đồng bộ + kế hoạch nhánh
+
+- Sync main `afa5c61` (ledger Phiên 71 vừa merge) — phiên đánh số **72**.
+- 0 issue mới (chỉ #279 p3, #8 p2); owner: 0 comment/review mới trên #302/#303
+  (REST 2026-12-15T17:09Z, mốc so sánh 16:32Z); heads không đổi
+  `6fe1887`/`2bacb58`; remote = `main` + 3 nhánh KEEP.
+- SBG MODE=plan → `branch/plan.md` addendum Phiên 72: 3 nhánh KEEP (#302/#303
+  lần thứ 9 liên tiếp); halt check PASS (ci #832 3-jobs success + unicode-guard
+  #462 trên `afa5c61`; scheduled của 12-15 chưa fire lúc kiểm 17:09Z — trễ
+  scheduler như các ngày trước).
+
+### Pha B/C — PR đang mở
+
+- Không có PR gộp được: #302 đỏ chờ owner (3 dòng workflow — G7), #303 G7 chờ
+  owner approve. Verdict p63 mang sang (head không đổi). 0 vòng B1–B3, 0
+  comment mới.
+
+### Pha D — Việc mới (spec cấu hình v2)
+
+- Monitor: #279 — run `ci` trên main từ merge #285 toàn success (mới: #832 +
+  #462 trên `afa5c61`); #8 — 0 thay đổi (upd 2026-11-17).
+- **Spec cấu hình v2 GĐ5(e) hoàn chỉnh** (`research.md` mục Phiên 72 + decision
+  **D95**): hợp nhất p65→p71 thành 8 mục sẵn-sánh-dán — F1 `RepartOffline=yes`
+  ghim tường minh; F2 `mkosi.repart/00-esp.conf` (512M vfat); F3
+  `50-root.conf` (ext4 2G + `PaddingMinBytes=2G`, bỏ `Minimize=guess`); F4/F5
+  payload `usr/lib/repart.d/` 60-placeholder + 70 `CopyBlocks=auto`; F6 unit
+  `repart-slot-b.service` (After=local-fs.target, root context) + symlink
+  wants; F7 size-gate v2 = stat công thức (1M + 512M + 2G + 2G band ±) **+
+  du ≤ 300M** đo cả hai; F8 apt runner thêm `dosftools` + `mtools` (p71:
+  mcopy cho vfat offline populate). **Áp 1 PR duy nhất sau khi #302 merge**
+  (G7 vì đụng ci.yml) — config vào trước gates cũ sẽ fail stat 4.5G; log-first
+  khi #302 chạy thật lần đầu trước khi áp v2.
+- CVE check (Bước 6): cve-check 23 entry **0 NEW** (set identical p71 —
+  `cve/p72.md|.json`); cve-kernel 14 entry, discovery 2 ngày **0 hit** —
+  identical p65→p71 (`cve/p72-kernel.md|.json`); không mở issue security.
+- Validation (Bước 7): escape 10 suites **142 PASS/13 SKIP/0 FAIL** (raw
+  identical p69/p71) `evidence/p72-escape.txt`; web **9/9**
+  (`evidence/p72-web.txt`); host baseline **unchanged lần 2 trên pin D94**
+  (passwd `21d5de2d…`, bash `223fe856…`, sudo `50d54256…`) + listeners 6 port
+  infra + shadow DENIED + mtime 0 file sau boot (`evidence/p72-host-baseline.txt`).
+
+### Pha E — SBG MODE=apply
+
+- MERGE: 0 (ngoài PR ledger này). DROP: 0. DELETE_MERGED: chỉ nhánh ledger
+  sau khi gộp. Remote kỳ vọng: `main` + 3 nhánh KEEP (2 G7-owner + owner-utf8).
+- Nhánh `chore/ledger-2026-12-15-p72`: journal Phiên 72 (plan addendum/
+  research spec v2/D95/cve p72×4/evidence p72×3/daily-log +1 mục) + ledger
+  +1 dòng → PR → CI → squash → xoá → verify CI main (kết quả thật ghi trong
+  ledger).
+
+### Kế hoạch phiên sau
+
+- Monitor thuần: chờ owner (#302 3 dòng + G7 #302/#303); mỗi phiên kiểm
+  scheduled runs của ngày (cve-daily/research-log/unicode-clean — hôm nay
+  vẫn chưa fire lúc 17:20Z, trễ ~14–15h như mọi ngày) và host baseline
+  (pin D94; hash ngoài 2 bộ đã biết mới flag — D94 §3).
+- Khi #302 merge: log-first job appliance thật → áp spec v2 theo D95 (1 PR
+  G7: F1–F8). Research đã phủ đủ chuỗi p65→p72 — không mở đề tài mới ngoài
+  kế hoạch (§8).
+
+=== SDDA REPORT — 2026-12-15 (Phiên 72, orchestrator) ===
+Issue xử lý : 0 issue mới; #279/#8 monitor 0 thay đổi
+PR mở      : #302 — CI: appliance failure (chờ owner) — G7 KEEP; #303 — CI: 5/5 — G7 chờ owner approve
+CVE check  : 0 CVE mới (cve-check 23 entry; cve-kernel 14 entry, discovery 0 hit)
+Escape test: PASS (142/13/0 — raw identical p69/p71)
+Host       : unchanged lần 2 trên pin mới D94 (listeners 6 port infra)
+Perf       : không chạm runtime (research/spec-only)
+Research   : spec cấu hình v2 GĐ5(e) hoàn chỉnh (F1–F8 ready-to-paste) + D95 áp 1 PR G7 duy nhất sau #302
+Daily-log  : journal/2026-12-15/daily-log.md
+Trạng thái : GĐ5 (e) BLOCKED-ON-OWNER — vòng §11 trơn (DAY PASS)
+================================
