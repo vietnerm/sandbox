@@ -162,7 +162,7 @@ jobs:
           # mkosi is NOT on PyPI ("versions: none", issue #305) — install from
           # the git URL as tools/appliance/README.md prescribes, pinned to the
           # latest stable tag (>= v25 schema of mkosi.conf; verified v28~devel).
-          python3 -m pip install --user --break-system-packages "git+https://github.com/systemd/mkosi.git@v27.1"
+          python3 -m pip install --user --break-system-packages "mkosi[bootable] @ git+https://github.com/systemd/mkosi.git@v27.1"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           mkosi --version
       - name: build control-plane artifacts (bin/minict + minictd + console)
