@@ -135,10 +135,11 @@ ln -sf /usr/lib/systemd/system/repart-slot-b.service \
 #
 # (a) Kernel module whitelist — the bookworm linux-image ships ~270 MB of
 # modules; round-15 drop-list kept 135 MB, round-16 flips to an explicit
-# whitelist copy (~60 MB): virtio (disk/net/ring + failover), 8250 serial
-# (console), veth/tun/tap (minict/pasta), netfilter stack (pasta NAT via
-# nftables), ext4 stack, overlayfs (minict sandbox rootfs), efivarfs/pstore,
-# crypto, ipv4/ipv6/sched. mkosi's own run_depmod ran BEFORE this script →
+# whitelist copy (measured 30 MB): virtio (disk/net/ring + failover), 8250
+# serial (console), virtio_console (drivers/char, hvc0 console — r17),
+# veth/tun/tap (minict/pasta), netfilter stack (pasta NAT via nftables),
+# ext4 stack, overlayfs (minict sandbox rootfs), efivarfs/pstore, crypto,
+# ipv4/ipv6/sched. mkosi's own run_depmod ran BEFORE this script →
 # regenerate the depmap afterwards. Boot path unaffected: the initrd is
 # built by mkosi-initrd with its own module set (#316 round-16).
 KVER="$(ls "$BR/usr/lib/modules" 2>/dev/null | head -1 || true)"
@@ -147,8 +148,8 @@ if [[ -n "$KVER" && -d "$BR/usr/lib/modules/$KVER/kernel" ]]; then
     KNEW="$(mktemp -d)"
     PATS=(
         arch/x86 crypto drivers/base drivers/block drivers/clocksource
-        drivers/firmware drivers/idle drivers/pci drivers/ptp drivers/rtc
-        drivers/tty drivers/virtio
+        drivers/char drivers/firmware drivers/idle drivers/pci drivers/ptp
+        drivers/rtc drivers/tty drivers/virtio
         drivers/net/veth.ko* drivers/net/tun.ko* drivers/net/tap.ko*
         drivers/net/failover.ko* drivers/net/net_failover.ko*
         fs/ext4 fs/jbd2 fs/mbcache fs/overlayfs fs/fuse fs/efivarfs
