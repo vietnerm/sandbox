@@ -147,10 +147,10 @@ jobs:
       - name: install mkosi + qemu (appliance build deps)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap qemu-system-x86 debian-archive-keyring python3-pefile >/dev/null
-          # r9 run 49705965549: mkosi's own PE step runs /usr/bin/python3 inside
-          # the sandbox where HOME=/ -> user-site packages invisible -> pefile
-          # must be system-wide (apt dist-packages), not pip --user.
+          sudo apt-get install -y -qq bubblewrap qemu-system-x86 debian-archive-keyring python3-pefile systemd-boot >/dev/null
+          # r10 run 49707362756: "bootctl was not found" — on noble, /usr/bin/bootctl
+          # ships in the `systemd-boot` package (universe), NOT `systemd`
+          # (verified against the noble Contents-amd64 index).
           # r2 log (run 49696734114): mkosi validates deb.debian.org against the
           # HOST keyring dir — ubuntu runner only ships ubuntu-keyring ->
           # "Keyring for repo http://deb.debian.org/debian not found". Install
