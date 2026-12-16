@@ -152,8 +152,8 @@ if [[ -n "$KVER" && -d "$BR/usr/lib/modules/$KVER/kernel" ]]; then
         drivers/rtc drivers/tty drivers/virtio
         drivers/net/veth.ko* drivers/net/tun.ko* drivers/net/tap.ko*
         drivers/net/failover.ko* drivers/net/net_failover.ko*
-        fs/ext4 fs/jbd2 fs/mbcache fs/overlayfs fs/fuse fs/efivarfs
-        fs/pstore fs/binfmt_misc fs/nls
+        fs/ext4 fs/jbd2 fs/mbcache.ko* fs/overlayfs fs/fuse fs/efivarfs
+        fs/pstore fs/binfmt_misc.ko* fs/nls
         kernel lib mm net/ipv4 net/ipv6 net/netfilter net/sched
         security/keys
     )
