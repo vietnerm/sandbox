@@ -150,13 +150,10 @@ After=minictd.service
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/minict-health
-# The CI boot gate greps the serial console for MINICT-HEALTH. User-manager
-# messages are not guaranteed to be relayed to /dev/console by journald
-# forwarding, so write straight to the console: lab is in the tty group
-# (below) and /dev/console is root:tty 0620 (CI r18: serial silent after
-# the login prompt even though the user manager should have run).
-StandardOutput=console
-StandardError=journal
+# NOTE: StandardOutput=console is NOT supported by systemd 252 (r23 warning:
+# "Failed to parse output specifier") — the health output reaches the serial
+# through the system journald (forward_to_console=1 on the kernel cmdline,
+# verified r23: minict-health[339] lines landed on hvc0).
 SVC
 cat > "$HOME_DIR/.config/systemd/user/minict-health.timer" <<'TMR'
 [Unit]
@@ -316,5 +313,29 @@ WantedBy=multi-user.target
 MRK
 ln -sf /usr/lib/systemd/system/minict-boot-marker.service \
        "$BR/etc/systemd/system/multi-user.target.wants/minict-boot-marker.service"
+
+# ---- 9c. cgroup v2 delegation for the user slice (no logind) --------------
+# logind normally chowns user.slice/user-<uid>.slice to the user and enables
+# the delegated controllers; r23 measured FAIL cgroup v2 delegation (slice
+# dir not writable by lab) because this headless image starts user@1000 via
+# PID1 symlink, not logind. One root oneshot does logind's delegation duty:
+# chown the slice, enable the §5 controllers in subtree_control.
+cat > "$BR/usr/lib/systemd/system/minict-cg-delegate.service" <<'CGD'
+[Unit]
+Description=minict appliance cgroup v2 delegation (headless, no logind)
+After=user@1000.service
+Requires=user@1000.service
+ConditionPathExists=/sys/fs/cgroup/cgroup.controllers
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'CG=/sys/fs/cgroup/user.slice/user-1000.slice; chown -R lab:lab "$$CG" 2>/dev/null || true; printf "+cpu +cpuset +io +memory +pids" > "$$CG/cgroup.subtree_control" 2>/dev/null || true; echo "MINICT-BOOT: cg-delegate owner=$$(stat -c %U:%G "$$CG" 2>/dev/null) ctrl=$$(cat "$$CG/cgroup.subtree_control" 2>/dev/null | tr " " ",")"'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+CGD
+ln -sf /usr/lib/systemd/system/minict-cg-delegate.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/minict-cg-delegate.service"
 
 echo "appliance postinst: lab user + delegation + lingering + minictd unit + console OK"
