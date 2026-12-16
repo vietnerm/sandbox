@@ -147,7 +147,11 @@ jobs:
       - name: install mkosi + qemu (appliance build deps)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap qemu-system-x86 >/dev/null
+          sudo apt-get install -y -qq bubblewrap qemu-system-x86 debian-archive-keyring >/dev/null
+          # r2 log (run 49696734114): mkosi validates deb.debian.org against the
+          # HOST keyring dir — ubuntu runner only ships ubuntu-keyring ->
+          # "Keyring for repo http://deb.debian.org/debian not found". Install
+          # the Debian keyring on the runner.
           # Ubuntu 24.04 runner keeps kernel.apparmor_restrict_unprivileged_userns=1:
           # unshare(CLONE_NEWUSER) succeeds but the uid_map write / capability
           # setup inside the namespace is denied -> mkosi's rootless fallback
