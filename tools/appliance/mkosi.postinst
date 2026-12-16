@@ -34,13 +34,15 @@ fi
 # ---- 1. user lab (uid 1000, password from env or default `lab`) ----------
 HASH="$(openssl passwd -6 "${MKOSI_APPLIANCE_PASSWD:-lab}")"
 # mkosi >= v25 wraps useradd/groupadd with shims that prepend their own
-# "--root /buildroot" (mkosi/__init__.py finalize_host_scripts, shim dir
-# /tmp/mkosi-scripts-*) — passing our own --root on top fails with
-# "useradd: multiple --root options" (CI round 4, run 49698895511).
+# "--root /buildroot" (mkosi/__init__.py finalize_host_scripts); inside the
+# sandbox the shim dir is bound at /scripts (mkosi/run.py:727 "--ro-bind
+# scripts /scripts"), on the host it is a /tmp/mkosi-scripts-* tempdir —
+# passing our own --root on top fails with "useradd: multiple --root
+# options" (CI rounds 4 and 6, runs 49698895511 / 49701909941).
 UADD="$(command -v useradd)"
 case "$UADD" in
-    */mkosi-scripts/*) useradd -m -u 1000 -s /bin/bash -p "$HASH" lab ;;
-    *)                 useradd --root "$BR" -m -u 1000 -s /bin/bash -p "$HASH" lab ;;
+    /scripts/*|*/mkosi-scripts/*) useradd -m -u 1000 -s /bin/bash -p "$HASH" lab ;;
+    *)                            useradd --root "$BR" -m -u 1000 -s /bin/bash -p "$HASH" lab ;;
 esac
 # kvm group comes with base-passwd (gid 63 on Debian); add only if present.
 # usermod is NOT wrapped by mkosi — explicit --root stays correct; resolve
