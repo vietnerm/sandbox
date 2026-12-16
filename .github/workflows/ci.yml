@@ -229,10 +229,26 @@ jobs:
             tail -120 boot-serial.log; exit 1; }
           tail -5 boot-serial.log
 
-      - name: upload boot serial log (diagnostics)
+      - name: second boot (A/B idempotence — repart no-op + health again)
+        run: |
+          cd tools/appliance
+          # D95 acceptance for DoD (g): boot AGAIN on the image where slot B
+          # was already cloned — the built-in systemd-repart.service must
+          # no-op (A/B definitions matched, nothing to do) and health must
+          # pass a second time (issue #316 r25, SIA medium item).
+          timeout 180 mkosi qemu > boot2-serial.log 2>&1 || true
+          wc -l boot2-serial.log || true
+          grep -q "MINICT-HEALTH: PASS all 5 checks" boot2-serial.log || {
+            echo "--- boot2 serial tail (last 80 lines) ---"
+            tail -80 boot2-serial.log; exit 1; }
+          tail -3 boot2-serial.log
+
+      - name: upload boot serial logs (diagnostics)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: boot-serial-${{ github.run_id }}
-          path: tools/appliance/boot-serial.log
+          path: |
+            tools/appliance/boot-serial.log
+            tools/appliance/boot2-serial.log
           if-no-files-found: ignore
