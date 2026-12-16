@@ -778,11 +778,55 @@
    - Workload web nhỏ: HTTP 200 ready time (spawn → first request).
    - Ghi vào `docs/perf-baseline.md` bảng GĐ4.
 
-## Giai đoạn 5 — Appliance OS (xa hơn)
+## Giai đoạn 5 — Appliance OS (HIỆN TẠI — owner mở 2026-12-11, quyết hướng A của #294)
 
-1. Image tối giản (NixOS/distro nhẹ) ≤ 300 MB, boot vào user thường đã có điều
-   kiện tiên quyết (pasta, cgroup delegation, quyền /dev/kvm); control plane chạy dưới user đó.
-2. Health + update tối thiểu; tài liệu từ máy trắng. (Chi tiết khi GĐ4 xong.)
+> Owner chỉ thị trực tiếp 2026-12-11 (chat): "phân tích và làm luôn GĐ5". Manifest §8
+> yêu cầu "trước khi mở GĐ5 phải dừng và hỏi owner" — đã hỏi qua #294 (2026-12-08),
+> owner trả lời ngày 2026-12-11 → GĐ5 là giai đoạn hiện tại. Nền nghiên cứu:
+> `journal/2026-12-08/research.md` (mkosi vs mkrootfs — mkosi sinh image deterministic,
+> squashfs/verity đáng mượn; mkrootfs.sh tự chủ nhưng thiếu systemd user manager →
+> delegation §5 không đạt).
+
+**DoD (manifest §7 GĐ5):**
+- [ ] Image tối giản ≤ 300 MB, boot vào user thường đã có sẵn điều kiện tiên quyết §5
+      (kernel ≥ 6.1 LTS patch-level ≥ 6.1.190/6.6.159/6.12.113, cgroups v2 delegation,
+      pasta, /dev/kvm group); control plane + UI tự chạy dưới user đó.
+- [ ] Health check + cơ chế cập nhật tối thiểu.
+- [ ] Tài liệu từ máy trắng đến appliance chạy web stack.
+
+**Kế hoạch chi tiết a→g (mẫu GĐ4):**
+
+1. **(a) Chốt phương án image — mkosi + Debian bookworm** (phân tích 2026-12-11,
+   journal/2026-12-11/research.md):
+   - mkosi (systemd/mkosi) build Debian bookworm-slim → raw GPT (ESP + root squashfs
+     hoặc ext4), định dạng hỗ trợ sẵn; chạy được rootless trên CI (`mkosi -U`, userns).
+   - Vì sao Debian: systemd 252 ≥ 244 (Delegate=cpuset ✓ — điều kiện tiên quyết §5),
+     kernel 6.1 LTS đúng dòng watchlist, rootfs pattern pin-and-verify D46 tái dùng
+     được. Alpine loại: OpenRC không có systemd user manager → delegation không đạt
+     nền tảng §5. NixOS loại: toolchain Nix phức tạp, khó ép ≤ 300 MB từ pipeline
+     rootless hiện có (D74 không phát minh lại).
+   - (b) `tools/appliance/` — mkosi.conf + scripts: packages (linux-image-amd64,
+     systemd, pasta, busybox + minict/minictd/minict-exec + console tĩnh), user
+     `lab` uid 1000 (group kvm), render `deploy/minictd.service.in` vào
+     ~/.config/systemd/user/ + enable lingering + drop-in
+     `/etc/systemd/system/user@.service.d/delegate.conf`
+     (`Delegate=cpu cpuset io memory pids` — rootlesscontaine.rs pattern, Phiên 56).
+   - (c) Health check: `tools/appliance/minict-health.sh` — kiểm kernel patch-level,
+     pasta, cgroup v2 unified + subtree delegate ghi được, `minictd /healthz` 200
+     (endpoint đã có), console static served; chạy bằng systemd --user oneshot +
+     timer; exit ≠ 0 → unit failed → thấy được qua `systemctl --user`.
+   - (d) Update tối thiểu: `tools/appliance/appliance-update.sh` — bundle tar.zst
+     (minict* + console) tải từ URL pin + sha256 (pattern fetch-* D37/D46); swap
+     A/B + restart unit; rollback nếu /healthz fail sau restart. Không framework
+     update (D74 không phát minh lại).
+   - (e) CI: job `appliance` trên runner kvm — install mkosi + qemu-system-x86 →
+     build image → boot qemu với `/dev/kvm` → health check PASS qua serial/ssh.
+     **Đụng `.github/workflows/**` → G7: chỉ gộp khi owner review approve.** Máy dev
+     không build được mkosi (thiếu bwrap/kvm, không root) → `blocked-on-dev-env`,
+     verify thật trên CI như precedent GĐ4 (#191).
+   - (f) Tài liệu: `docs/appliance.md` — máy trắng → flash image → boot → login lab
+     → minictd tự chạy (lingering) → health PASS → tạo instance web stack → console.
+   - (g) Tick DoD manifest §7 khi (e)+(f) xanh; đo image size ≤ 300 MB ghi trong PR.
 
 ## GĐ3 — gia cố sau DoD (owner dùng thật, 2026-11-26/27)
 

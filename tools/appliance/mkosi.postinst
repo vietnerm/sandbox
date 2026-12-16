@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# mkosi.postinst — appliance postinstall (host-side, $BUILDROOT = image root).
+# GĐ5 (manifest §7, #294 hướng A): image boots into user `lab` (uid 1000) with
+# the §5 prerequisites baked in; control plane (minictd + static console)
+# starts under the user manager at boot via lingering + default.target.wants.
+#
+# Rootless principle (manifest §3): this script configures the IMAGE (chroot
+# via $BUILDROOT is a build-time step, like apt itself) — the appliance at
+# RUNTIME runs everything as uid 1000, no root, no setuid, no sudo package.
+set -euo pipefail
+
+BR="${BUILDROOT:?mkosi must set BUILDROOT}"
+DIR="$(cd "$(dirname "$0")" && pwd)"     # tools/appliance
+REPO="$DIR/../.."
+
+# ---- 1. user lab (uid 1000, password from env or default `lab`) ----------
+HASH="$(openssl passwd -6 "${MKOSI_APPLIANCE_PASSWD:-lab}")"
+useradd --root "$BR" -m -u 1000 -s /bin/bash -p "$HASH" lab
+# kvm group comes with base-passwd (gid 63 on Debian); add only if present.
+if grep -q '^kvm:' "$BR/etc/group"; then
+    usermod --root "$BR" -aG kvm lab
+fi
+
+# ---- 2. cgroup v2 delegation (§5 prerequisite; Phiên 56 source) ----------
+mkdir -p "$BR/etc/systemd/system/user@.service.d"
+cat > "$BR/etc/systemd/system/user@.service.d/delegate.conf" <<'DELEG'
+[Service]
+# rootlesscontaine.rs pattern: non-root users get memory+pids by default;
+# cpu, cpuset, io need an explicit Delegate= (systemd >= 244 for cpuset).
+# Debian bookworm ships systemd 252 — all four controllers delegateable.
+Delegate=cpu cpuset io memory pids
+DELEG
+
+# ---- 3. lingering: user manager (and minictd) starts at boot -------------
+mkdir -p "$BR/var/lib/systemd/linger"
+touch "$BR/var/lib/systemd/linger/lab"
+
+# ---- 4. minictd --user unit (render deploy template, D47 pattern) --------
+HOME_DIR="$BR/home/lab"
+BINDIR_REL=".local/bin"
+mkdir -p "$HOME_DIR/$BINDIR_REL" "$HOME_DIR/.config/systemd/user" \
+         "$HOME_DIR/.config/systemd/user/default.target.wants" \
+         "$HOME_DIR/.config/minictd/traefik" "$HOME_DIR/.local/state/minictd" \
+         "$HOME_DIR/console"
+sed -e "s|@HOME@|/home/lab|g" -e "s|@BINDIR@|$BINDIR_REL|g" \
+    "$REPO/minictd/deploy/minictd.service.in" \
+    > "$HOME_DIR/.config/systemd/user/minictd.service"
+chmod 600 "$HOME_DIR/.config/systemd/user/minictd.service"
+# user-manager enable = symlink into default.target.wants (systemctl --root
+# operates on system units only; user units are plain symlinks).
+ln -sf "$HOME_DIR/.config/systemd/user/minictd.service" \
+       "$HOME_DIR/.config/systemd/user/default.target.wants/minictd.service"
+
+# ---- 5. control plane binaries + static console --------------------------
+install -m 0755 "$REPO/bin/minict"          "$HOME_DIR/$BINDIR_REL/minict"
+install -m 0755 "$REPO/minictd/bin/minictd" "$HOME_DIR/$BINDIR_REL/minictd"
+if [[ -f "$REPO/minictd/bin/minict-exec" ]]; then
+    install -m 0755 "$REPO/minictd/bin/minict-exec" "$HOME_DIR/$BINDIR_REL/minict-exec"
+fi
+cp -r "$REPO/console/out/." "$HOME_DIR/console/"
+
+# ---- 6. API token (0600) — console asks the operator to paste it ---------
+umask 077
+head -c 32 /dev/urandom | base64 | tr -d '\n=' > "$HOME_DIR/.config/minictd/token"
+
+# ---- 7. health + update tooling on PATH + boot health oneshot/timer ------
+install -m 0755 "$DIR/minict-health.sh"    "$HOME_DIR/$BINDIR_REL/minict-health"
+install -m 0755 "$DIR/appliance-update.sh" "$HOME_DIR/$BINDIR_REL/appliance-update"
+
+cat > "$HOME_DIR/.config/systemd/user/minict-health.service" <<'SVC'
+[Unit]
+Description=minict appliance health check (GĐ5 DoD 2)
+Wants=minictd.service
+After=minictd.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/minict-health
+SVC
+cat > "$HOME_DIR/.config/systemd/user/minict-health.timer" <<'TMR'
+[Unit]
+Description=minict appliance health check timer
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+TMR
+ln -sf "$HOME_DIR/.config/systemd/user/minict-health.timer" \
+       "$HOME_DIR/.config/systemd/user/default.target.wants/minict-health.timer"
+
+# ---- 8. ownership + state-dir permissions (D47/S4 pattern) ---------------
+chown -R 1000:1000 "$HOME_DIR"
+chmod 700 "$HOME_DIR/.local/state/minictd" 2>/dev/null || true
+
+echo "appliance postinst: lab user + delegation + lingering + minictd unit + console OK"

@@ -1,0 +1,25 @@
+## Host baseline p72 — 2026-12-15T17:16:48Z
+## passwd/bash/sudo hashes (pin D94 p71: passwd 21d5de2d..., bash 223fe856..., sudo 50d54256...)
+/etc/passwd -> 21d5de2dc39f2ceb
+/bin/bash -> 223fe8564b60636b
+/usr/bin/sudo -> 50d54256a2a8b26e
+## mtimes (forensics: chi de loai tru sua trong phien)
+2026-12-04 04:45:21.000000000 +0000 /etc/passwd
+2026-12-04 04:45:21.000000000 +0000 /etc/shadow
+2026-03-08 15:21:53.000000000 +0000 /bin/bash
+2026-09-29 14:02:29.000000000 +0000 /usr/bin/sudo
+2026-03-02 21:50:00.000000000 +0000 /etc/os-release
+## kernel / boot
+5.10.134-013.15.kangaroo.al8.x86_64
+2026-12-15 16:29:56
+## shadow readable?
+DENIED (expected: container)
+## listening ports
+*:81
+0.0.0.0:19005
+0.0.0.0:19006
+127.0.0.1:12600
+127.0.0.1:12700
+127.0.0.1:19001
+## processes count
+12
