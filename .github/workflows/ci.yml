@@ -220,8 +220,19 @@ jobs:
         run: |
           cd tools/appliance
           # health runs at boot (user timer OnBootSec=1min) and logs to the
-          # serial console via systemd.journald.forward_to_console=1
+          # serial console via systemd.journald.forward_to_console=1 and the
+          # health unit's StandardOutput=console
           timeout 300 mkosi qemu > boot-serial.log 2>&1 || true
+          wc -l boot-serial.log || true
           grep -q "MINICT-HEALTH: PASS all 5 checks" boot-serial.log || {
-            echo "--- boot serial tail ---"; tail -40 boot-serial.log; exit 1; }
+            echo "--- boot serial tail (last 120 lines) ---"
+            tail -120 boot-serial.log; exit 1; }
           tail -5 boot-serial.log
+
+      - name: upload boot serial log (diagnostics)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-serial-${{ github.run_id }}
+          path: tools/appliance/boot-serial.log
+          if-no-files-found: ignore

@@ -57,6 +57,17 @@ if grep -q '^tty:' "$BR/etc/group"; then
     UMOD="$(command -v usermod || true)"
     "${UMOD:-/usr/sbin/usermod}" --root "$BR" -aG tty lab
 fi
+# /dev/console perms: the kernel devtmpfs creates it 0600 root:root; without
+# an explicit udev rule the lab user (tty group) still cannot write it and
+# StandardOutput=console fails silently (r19: serial stayed silent through
+# the whole 300 s gate). Deterministic rule instead of hoping for the distro
+# default; udev applies it on boot and it survives udevd coldplug.
+mkdir -p "$BR/etc/udev/rules.d"
+cat > "$BR/etc/udev/rules.d/70-appliance-console.rules" <<'RULE'
+# appliance: allow the lab user (tty group) to write the boot console —
+# minict-health StandardOutput=console lands on the serial gate (issue #316 r20)
+KERNEL=="console", SUBSYSTEM=="tty", GROUP="tty", MODE="0620"
+RULE
 
 # ---- 2. cgroup v2 delegation (§5 prerequisite; Phiên 56 source) ----------
 mkdir -p "$BR/etc/systemd/system/user@.service.d"
@@ -257,5 +268,27 @@ OWN
 mkdir -p "$BR/etc/systemd/system/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/lab-home-own.service \
        "$BR/etc/systemd/system/multi-user.target.wants/lab-home-own.service"
+
+# ---- 9b. boot-state marker (system, root) — r20 diagnostics ---------------
+# One deterministic line on /dev/console right after multi-user: linger dir,
+# user manager status, health timer status, console device perms. Root can
+# always write the console; this separates "system reached multi-user" from
+# "user manager ran" when the serial goes quiet (r18/r19 silence).
+cat > "$BR/usr/lib/systemd/system/minict-boot-marker.service" <<'MRK'
+[Unit]
+Description=minict appliance boot-state marker (serial diagnostics)
+After=multi-user.target
+ConditionPathExists=/dev/console
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo "MINICT-BOOT: linger=$$(ls /var/lib/systemd/linger 2>/dev/null | tr "\n" ",") usermgr=$$(systemctl is-active user@1000.service 2>&1) timer=$$(runuser -u lab -- systemctl --user is-active minict-health.timer 2>&1) console=$$(ls -l /dev/console | awk "{print \$$1}")"'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+MRK
+ln -sf /usr/lib/systemd/system/minict-boot-marker.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/minict-boot-marker.service"
 
 echo "appliance postinst: lab user + delegation + lingering + minictd unit + console OK"
