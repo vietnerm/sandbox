@@ -1,0 +1,122 @@
+=== appliance CI fix evidence — Phiên 73 @ 2026-12-16 ===
+PR #302 (feat/appliance-gd5-ci-job) — B4 rounds theo §11 Pha B
+
+--- R0 — PR gốc, head 6fe1887, run 48711829890 (job 149736759423, 2026-12-11) ---
+step: install mkosi + qemu
+2026-12-11T04:16:23.5999670Z ERROR: Could not find a version that satisfies the requirement mkosi (from versions: none)
+2026-12-11T04:16:23.6000298Z ERROR: No matching distribution found for mkosi
+2026-12-11T04:16:23.6505412Z ##[error]Process completed with exit code 1.
+(khác: kvm/build-test/console/scan/perf đều success)
+
+--- R1 — head 985200b (fix pip git URL v27.1 + bỏ -U + guard), run 49694939698 (2026-12-16) ---
+step install: OK — "mkosi 27.1" (2026-12-16T01:42:05.3415260Z)
+step validate-conf: PASS
+step build artifacts (make build/minictd/console): OK
+step mkosi build:
+2026-12-16T01:42:52.2364919Z ‣ Could not provision user namespace via systemd-nsresourced ([Errno 2] No such file or directory), falling back to unprivileged user namespace via unshare(CLONE_NEWUSER) and writing /proc/self/uid_map
+  File "mkosi/sandbox.py", line 893, in acquire_privileges -> fix_userns_capabilities(network=network)
+  File "mkosi/sandbox.py", line 319, in fix_userns_capabilities -> oserror("prctl")
+PermissionError: [Errno 1] Operation not permitted
+##[error]Process completed with exit code 1.
+(khác: build-test/console/kvm success)
+
+Root-cause r1: runner ubuntu-24.04 giữ kernel.apparmor_restrict_unprivileged_userns=1
+— unshare thành công nhưng mapping/quyền trong ns bị từ chối -> prctl EPERM.
+Nguồn: mkosi#3265; GH community discussion #213269 ("On Ubuntu 24.04,
+unprivileged user namespaces are restricted by AppArmor, and the GitHub-hosted
+runner image keeps that protection"); Qualys 2025 "three bypasses..." (semantics:
+"unshare -U -r" -> "write failed /proc/self/uid_map: Operation not permitted");
+source v27.1 sandbox.py:280-330 (PR_CAPBSET_DROP loop) + :863-895 (acquire_privileges).
+
+--- R2 — head be0c710 (thêm sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0), run 49696734114 ---
+(poll: 01:53:50Z in_progress — kvm/console/perf-guard/unicode-guard success;
+ appliance in_progress sau install — kết quả cuối ghi daily-log + ledger)
+
+--- Verify-local (Phiên 73, trước push) ---
+bash tools/appliance/validate-conf.sh        -> validate-conf: PASS
+bash tools/appliance/validate-conf.sh --self-test -> PASS (5 negative controls caught)
+
+--- R2 chi tiết — head be0c710, run 49696734114 (job 153083746530) ---
+install step OK (sysctl có hiệu lực):
+2026-12-16T01:55:20.6920778Z ‣ Could not provision user namespace via systemd-nsresourced ([Errno 2] No such file or directory), falling back to unprivileged user namespace via unshare(CLONE_NEWUSER) and writing /proc/self/uid_map directly
+2026-12-16T01:55:20.6955328Z ‣ Validating certificates and keys        <- qua r1 prctl EPERM
+2026-12-16T01:55:20.6977179Z ‣ Syncing package manager metadata: no incremental images, no caches to preserve
+2026-12-16T01:55:20.7008354Z ‣ Keyring for repo http://deb.debian.org/debian not found at /usr/share/keyrings/debian-archive-keyring.gpg
+2026-12-16T01:55:20.7010308Z ‣ (Make sure the right keyring package (e.g. debian-archive-keyring, kali-archive-keyring or ubuntu-keyring) is installed)
+2026-12-16T01:55:20.7791473Z ##[error]Process completed with exit code 1.
+
+--- R3 — head 3451780 (thêm debian-archive-keyring), run (đang chạy lúc ghi) ---
+
+--- R3 chi tiết — head 3451780, run 49697659580 (2026-12-16) ---
+keyring fix OK — sâu nhất tới nay:
+2026-12-16T02:01:45.7582993Z Get:1 http://deb.debian.org/debian bookworm InRelease [151 kB]
+2026-12-16T02:01:48.2177299Z ‣ Building default-initrd image
+2026-12-16T02:01:48.2196360Z ‣ [default-initrd]  Installing Debian
+2026-12-16T02:02:04.2988817Z ‣ [default-initrd]  mkosi.output/initrd.cpio.zst size is 39.4M, consumes 39.4M.
+2026-12-16T02:02:04.8604888Z ‣ [default-initrd] /home/runner/work/sandbox/sandbox/tools/appliance/mkosi.postinst is not executable
+2026-12-16T02:02:04.8831314Z ##[error]Process completed with exit code 1.
+Root-cause: git mode 100644 từ scaffold PR #301; mkosi v27 thực thi postinst
+trực tiếp như một chương trình -> cần exec bit.
+
+--- R4 — head 8791484 (git update-index --chmod=+x; mode 100644=>100755), run (đang chạy lúc ghi) ---
+Lưu ý: core.fileMode=false trên máy dev -> chmod worktree không đủ, phải
+git update-index --chmod=+x. Vượt mốc 3 vòng §11 B4 một cách có chủ đích
+(fix deterministic mode-bit, ủy quyền owner IM 2026-12-16) — ghi rõ ledger.
+
+--- R4 chi tiết — head 8791484, run 49698895511 (2026-12-16) ---
+exec bit OK — postinst chạy; rootfs Debian cài trọn (linux-image-6.1.0-58
+= 6.1.194 >= DoD 6.1.190, systemd 252.39, passt, udev 252.39-1~deb12u2):
+2026-12-16T02:11:02.1491726Z ‣ [main]  Running postinstall script /home/runner/work/sandbox/sandbox/tools/appliance/mkosi.postinst…
+2026-12-16T02:11:02.2215611Z useradd: multiple --root options
+2026-12-16T02:11:02.2226256Z ‣ [main] "/work/postinst final" returned non-zero exit code 3.
+Root-cause (source v27.1 mkosi/__init__.py finalize_host_scripts):
+  for binary in ("useradd", "groupadd"): scripts[binary] = (binary, "--root", "/buildroot")
+  -> shim dir tempfile.TemporaryDirectory(prefix="mkosi-scripts-")
+2 latent bug phát hiện khi đọc source (chưa kịp fail): script bind tại
+/work/postinst -> dirname($0) mất gốc repo; chỉ source dir được mount tại
+$SRCDIR=/work/src.
+
+--- R5 — head 50e309b (thích ứng contract v25+ trọn vẹn), run (đang chạy lúc ghi) ---
+- stage-artifacts.sh (mới): copy bin/minict + minictd + console/out +
+  unit template vào tools/appliance/stage/ (gitignored) trước khi build
+- mkosi.postinst: SRC từ $SRCDIR (fallback legacy); useradd bỏ --root khi
+  shim active (case */mkosi-scripts/*); usermod absolute path; mọi path
+  artifact/template/health qua $SRC/$APPLDIR
+- Makefile + ci.yml: stage-artifacts.sh chạy trước mkosi build
+
+--- R9 — head b953b13, run 49705965549 ---
+2026-12-16T03:00:11.4062067Z appliance postinst: lab user + delegation + lingering + minictd unit + console OK   <- postinst PASS toàn bộ
+2026-12-16T03:00:11.4358891Z ModuleNotFoundError: No module named 'pefile'   (mkosi PE step, "/usr/bin/python3")
+Root-cause: pefile = optional extra `bootable` (pyproject.toml) → cài mkosi[bootable].
+
+--- R10 — head 67ff902, run 49707362756 ---
+vẫn No module named 'pefile' — mkosi chạy snippet python TRONG sandbox với
+HOME=/ (installer finalize_environment) → pip --user ẩn.
+Fix: python3-pefile system-wide (apt, dist-packages luôn visible).
+
+--- R11 — head 2be70d6, run 49709978344 ---
+2026-12-16T03:29:00.4388933Z appliance postinst: ... OK
+2026-12-16T03:29:00.5125243Z ‣ An EFI bootable image with systemd-boot was requested but bootctl was not found
+Root-cause: /usr/bin/bootctl trên noble nằm trong package `systemd-boot`
+(universe/admin) — KHÔNG phải `systemd` (noble systemd không có bootctl;
+`systemd-boot-efi` chỉ chứa EFI binaries — xác minh bằng Contents-amd64
+index + tải .deb thực dpkg-deb -c). Fix: apt install systemd-boot (host).
+(Phương án ToolsTree=yes đã thử nghĩ — revert vì host pkg nhỏ hơn.)
+
+--- R12 — head 708d638, run 49711353339 ---
+2026-12-16T03:38:42.3715767Z ‣ Compressing .../kernel-modules-6.1.0-58-amd64.initrd with zstd
+2026-12-16T03:38:43.6949306Z ‣ Formatting ESP/XBOOTLDR partitions
+2026-12-16T03:38:43.7255447Z Automatically determined minimal disk image size as 1.4G
+2026-12-16T03:38:43.7807938Z Could not find mcopy binary.
+Root-cause: systemd-repart populate vfat ESP qua mtools/mcopy — host runner
+thiếu. Fix: apt install mtools dosfstools. (p71 research: vfat = mcopy mtools.)
+
+--- R13 — head ce70601, run 49712798078 — ĐIỂM DỪNG ĐÚNG LUẬT ---
+2026-12-16T03:38:... mkosi build SUCCESS (image.raw tạo xong — end-to-end!)
+Gate DoD 1:
+2026-12-16T03:49:46.7196828Z stat = 1568776192 bytes (1496 MB virtual — GPT partitions incl. padding)
+2026-12-16T03:49:46.7197275Z du   = 1126 MB (sparse-aware content footprint)
+du 1126 MB > 300 MB (DoD manifest §7 GĐ5) → công việc tối giản image thật,
+không phải lỗi môi trường → §0 không merge đỏ, không nới gate → #302 KEEP
+`ci_red_dod_size`. Việc còn lại: issue #316 (spec v2 D95 + tối giản rootfs +
+boot gate). Comment closure trên PR #302 (2026-12-16).
