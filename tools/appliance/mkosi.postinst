@@ -79,9 +79,23 @@ cat > "$BR/etc/systemd/system/user@.service.d/delegate.conf" <<'DELEG'
 Delegate=cpu cpuset io memory pids
 DELEG
 
-# ---- 3. lingering: user manager (and minictd) starts at boot -------------
+# ---- 3. lingering + user manager start (r20) ------------------------------
+# logind linger would normally start the lab user manager, but Debian ships a
+# drop-in that SKIPS systemd-logind.service without dbus-daemon/dbus-broker
+# (dbus is only a Recommends of systemd; WithRecommends=no keeps it out of
+# the appliance) — r20 marker measured: linger=lab + usermgr=inactive for the
+# whole 300 s gate. Headless appliance fix: start the user manager directly
+# from multi-user.target (no logind needed — user@.service + its
+# user-runtime-dir@ pair are self-sufficient; pam stack comes from
+# libpam-modules, Essential). The linger file stays (harmless, useful if
+# dbus is ever added).
 mkdir -p "$BR/var/lib/systemd/linger"
 touch "$BR/var/lib/systemd/linger/lab"
+mkdir -p "$BR/etc/systemd/system/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/user-runtime-dir@.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/user-runtime-dir@1000.service"
+ln -sf /usr/lib/systemd/system/user@.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/user@1000.service"
 
 # ---- 4. minictd --user unit (render deploy template, D47 pattern) --------
 HOME_DIR="$BR/home/lab"
@@ -282,7 +296,7 @@ ConditionPathExists=/dev/console
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo "MINICT-BOOT: linger=$$(ls /var/lib/systemd/linger 2>/dev/null | tr "\n" ",") usermgr=$$(systemctl is-active user@1000.service 2>&1) timer=$$(runuser -u lab -- systemctl --user is-active minict-health.timer 2>&1) console=$$(ls -l /dev/console | awk "{print \$$1}")"'
+ExecStart=/bin/sh -c 'echo "MINICT-BOOT: linger=$$(ls /var/lib/systemd/linger 2>/dev/null | tr "\n" ",") usermgr=$$(systemctl is-active user@1000.service 2>&1) rundir=$$(ls -ld /run/user/1000 2>&1 | awk "{print \$$1}") timer=$$(runuser -u lab -- env XDG_RUNTIME_DIR=/run/user/1000 systemctl --user is-active minict-health.timer 2>&1) console=$$(ls -l /dev/console | awk "{print \$$1,\$$3}")"'
 RemainAfterExit=yes
 
 [Install]
