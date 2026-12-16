@@ -96,6 +96,18 @@ ln -sf /usr/lib/systemd/system/user-runtime-dir@.service \
        "$BR/etc/systemd/system/multi-user.target.wants/user-runtime-dir@1000.service"
 ln -sf /usr/lib/systemd/system/user@.service \
        "$BR/etc/systemd/system/multi-user.target.wants/user@1000.service"
+# When PID1 starts user@1000 directly, nothing sets XDG_RUNTIME_DIR — logind
+# only sets it for its own sessions and libpam-systemd (pam_systemd) is not
+# installed (recommends). r22 measured: systemd[314] "Trying to run as user
+# instance, but $XDG_RUNTIME_DIR is not set" → exit 1. Instance drop-in fixes.
+mkdir -p "$BR/etc/systemd/system/user@1000.service.d"
+cat > "$BR/etc/systemd/system/user@1000.service.d/runtime-env.conf" <<'ENV'
+# appliance: /run/user/1000 is created+chowned by user-runtime-dir@1000
+# (multi-user.target.wants, ordered before this unit); XDG_RUNTIME_DIR must
+# be explicit because logind/pam_systemd are not part of this headless image.
+[Service]
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+ENV
 
 # ---- 4. minictd --user unit (render deploy template, D47 pattern) --------
 HOME_DIR="$BR/home/lab"
