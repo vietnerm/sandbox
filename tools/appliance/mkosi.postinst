@@ -130,16 +130,70 @@ mkdir -p "$BR/etc/systemd/system/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/repart-slot-b.service \
        "$BR/etc/systemd/system/multi-user.target.wants/repart-slot-b.service"
 
-# Rootfs trim for DoD 1 (issue #316 round-14; v1 baseline du 1126 MB > 300 MB).
-# Unpack-time excludes (mkosi DPkg::Options + mkosi.skeleton dpkg.cfg.d) keep
-# doc/man/locale trees out of the packages; this drops the mutable state that
-# still lands in the buildroot during install and that a runtime appliance
-# never needs: apt index lists, apt cache, logs. journald is volatile (run
-# below /run) and recreate their dirs on boot.
-rm -rf "$BR"/var/lib/apt/lists/* 2>/dev/null || true
-rm -rf "$BR"/var/lib/apt/lists/.* 2>/dev/null || true
-rm -rf "$BR"/var/cache/apt/* 2>/dev/null || true
+# Rootfs trim for DoD 1 (issue #316 round-14/15; v1 baseline du 1126 MB,
+# round-14 measured du 732 MB with docs/locale/apt-state already handled).
+#
+# (a) Kernel module trim — the bookworm linux-image ships ~270 MB of modules;
+# a headless rootless qemu appliance needs a small fixed subset. Drop the
+# heavy irrelevant subtrees, keep virtio (disk/net), 8250 serial (console),
+# veth/tun/tap (minict/pasta), netfilter (pasta NAT), ext4 stack, efivarfs/
+# pstore, crypto. mkosi's own run_depmod ran BEFORE this script → regenerate
+# the depmap afterwards. Boot path is unaffected: the initrd is built by
+# mkosi-initrd with its own module set (round-15, #316).
+KVER="$(ls "$BR/usr/lib/modules" 2>/dev/null | head -1 || true)"
+if [[ -n "$KVER" && -d "$BR/usr/lib/modules/$KVER/kernel" ]]; then
+    KD="$BR/usr/lib/modules/$KVER/kernel"
+    for d in \
+        drivers/media drivers/staging drivers/infiniband drivers/gpu \
+        drivers/usb drivers/hid drivers/i2c drivers/mtd drivers/ata \
+        drivers/scsi drivers/nvme drivers/pcmcia drivers/isdn drivers/parport \
+        drivers/w1 drivers/leds drivers/sound drivers/audio drivers/spi \
+        drivers/md drivers/mmc drivers/ntb drivers/fpga drivers/firewire \
+        drivers/uio drivers/vfio drivers/vme drivers/cxl drivers/counter \
+        drivers/dma drivers/perf drivers/platform drivers/power \
+        drivers/regulator drivers/remoteproc drivers/rpmsg drivers/siox \
+        drivers/soc drivers/thermal drivers/char/tpm drivers/char/agp \
+        drivers/net/wireless drivers/net/ethernet drivers/net/wwan \
+        drivers/net/wan drivers/net/can \
+        arch/x86/kvm kernel/trace \
+        net/wireless net/bluetooth net/can net/dsa net/phonet net/rds \
+        net/sctp net/tipc net/x25 net/ax25 net/decnet net/appletalk \
+        net/atm net/mpls net/l2tp net/openvswitch net/bridge \
+        fs/btrfs fs/xfs fs/f2fs fs/nfs fs/nfsd fs/cifs fs/ksmbd fs/afs \
+        fs/ceph fs/ocfs2 fs/ubifs fs/udf fs/hfs fs/hfsplus fs/minix \
+        fs/sysv fs/qnx6 fs/adfs fs/affs fs/befs fs/bfs fs/cramfs fs/efs \
+        fs/freevxfs fs/jfs fs/omfs fs/romfs fs/squashfs fs/ufs fs/exfat \
+        fs/fat \
+    ; do
+        rm -rf "$KD/$d" 2>/dev/null || true
+    done
+    DEPMOD="$(command -v depmod || echo /usr/sbin/depmod)"
+    "$DEPMOD" -b "$BR" "$KVER" 2>/dev/null || \
+        echo "postinst: depmod unavailable — modules.dep left stale (kept modules still load)" >&2
+    echo "postinst: module trim done ($(du -sm "$KD" | cut -f1) MB kept)"
+fi
+
+# (b) initramfs-tools trees — mkosi builds its own initrd (mkosi-initrd); the
+# distro package's generators and caches are dead weight in the appliance
+# (round-15). No distro initrd exists in /boot: dpkg ran with --no-triggers,
+# so update-initramfs never fired (verified in round-14 job log).
+rm -rf "$BR/usr/share/initramfs-tools" "$BR/var/lib/initramfs-tools" \
+       "$BR/etc/initramfs-tools" 2>/dev/null || true
+
+# (c) udev hwdb + systemd catalog — headless appliance has no input devices
+# to match; mkosi strips the same trees from its initrd (round-15).
+rm -rf "$BR/usr/lib/udev/hwdb.d" "$BR/usr/lib/udev/hwdb.bin" \
+       "$BR/usr/lib/systemd/catalog" 2>/dev/null || true
+
+# (d) mutable install state + doc-tree belt (round-14). Unpack-time excludes
+# (WithDocs=no → mkosi DPkg::Options) keep doc/man out of packages; the
+# skeleton dpkg.cfg.d is informative for any in-image dpkg runs. This drops
+# the mutable state that still lands in the buildroot during install: apt
+# index lists, apt cache, logs. journald is volatile (below /run).
+rm -rf "$BR/var/lib/apt" "$BR/var/cache/apt" 2>/dev/null || true
 rm -rf "$BR"/var/log/* 2>/dev/null || true
+rm -rf "$BR/usr/share/man" "$BR/usr/share/groff" "$BR/usr/share/info" \
+       "$BR/usr/share/gtk-doc" 2>/dev/null || true
 if [[ -d "$BR/usr/share/locale" ]]; then
     find "$BR/usr/share/locale" -mindepth 1 -maxdepth 1 ! -name locale.alias \
         -exec rm -rf {} + 2>/dev/null || true

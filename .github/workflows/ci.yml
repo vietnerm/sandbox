@@ -178,36 +178,40 @@ jobs:
         run: bash tools/appliance/validate-conf.sh
       - name: mkosi build (appliance image, rootless via userns)
         run: cd tools/appliance && mkosi build
-      - name: image size diagnostics + gates (GĐ5 DoD 1 — D95 F7, #316 round-14)
+      - name: image size diagnostics + gates (GĐ5 DoD 1 — D95 F7, #316 round-15)
         run: |
           img=$(ls tools/appliance/mkosi.output/*.raw 2>/dev/null | head -1)
           test -n "$img" || { ls -la tools/appliance/mkosi.output/; exit 1; }
           sz=$(stat -c %s "$img")
           du_mb=$(du -m "$img" | cut -f1)
           echo "appliance image: $img"
-          echo "stat = $sz bytes ($((sz/1048576)) MB virtual = 1M GPT + 512M ESP + 2G root A + 2G padding)"
+          echo "stat = $sz bytes ($((sz/1048576)) MB virtual = 1M GPT + 512M ESP + 1G root A + 1G padding)"
           echo "du   = ${du_mb} MB (sparse-aware content footprint)"
-          # --- diagnostics (non-blocking, #316 round-14): rootfs content
-          # breakdown for size tuning. Dump the root partition out of the
-          # image (sparse dd), walk it read-only with debugfs, du the top
-          # dirs. Never gates; deleted before the job ends.
+          # --- diagnostics (non-blocking, #316): rootfs content breakdown for
+          # size tuning. Dump the root partition (Linux fs GUID 0FC63DAF-… —
+          # sfdisk -d prints type UUIDs, not names; round-14 regex matched
+          # nothing) out of the image sparse, walk it read-only with debugfs,
+          # du the top dirs. Never gates; deleted before the job ends.
           sfdisk -d "$img" 2>/dev/null | \
-            sed -n 's/.*start= *\([0-9]*\), *size= *\([0-9]*\), *type=.*Linux filesystem.*/\1 \2/p' \
+            sed -n 's/.*start= *\([0-9]*\), *size= *\([0-9]*\), *type=0FC63DAF.*/\1 \2/p' \
             > /tmp/root-sect.txt || true
           if [[ -s /tmp/root-sect.txt ]]; then
             read -r start sect < /tmp/root-sect.txt
             dd if="$img" of=/tmp/root.img bs=512 skip="$start" count="$sect" \
               iflag=fullblock status=none
             debugfs -R "rdump / /tmp/rootfs" /tmp/root.img >/dev/null 2>&1 || true
-            echo "--- rootfs du breakdown (top 15, MB) ---"
-            du -sm /tmp/rootfs/* /tmp/rootfs/usr/* 2>/dev/null | sort -rn | head -15 || true
+            echo "--- rootfs du breakdown (top 20, MB) ---"
+            du -sm /tmp/rootfs/* /tmp/rootfs/usr/* 2>/dev/null | sort -rn | head -20 || true
+            echo "--- kernel + ESP sizes ---"
+            du -sm /tmp/rootfs/usr/lib/modules/* /tmp/rootfs/boot 2>/dev/null || true
             rm -rf /tmp/root.img /tmp/rootfs /tmp/root-sect.txt
           fi
-          # --- gates (D95 F7): stat bám công thức sparse 1M GPT + 512M ESP +
-          # 2G root A + 2G padding (band ±), du ≤ 300M giữ đúng tinh thần
-          # DoD 1 của manifest §7 GĐ5 (nội dung ảnh nhỏ). Phải đo CẢ hai.
-          test "$sz" -ge $((4*1024*1024*1024 + 384*1024*1024))
-          test "$sz" -le $((4*1024*1024*1024 + 640*1024*1024))
+          # --- gates (D95 F7, round-15 geometry): stat bám công thức sparse
+          # 1M GPT + 512M ESP + 1G root A + 1G padding (band ±), du ≤ 300M
+          # giữ đúng tinh thần DoD 1 của manifest §7 GĐ5 (manifest §1:
+          # "Kích thước appliance image ≤ 300 MB"). Phải đo CẢ hai.
+          test "$sz" -ge $((2*1024*1024*1024 + 384*1024*1024))
+          test "$sz" -le $((2*1024*1024*1024 + 640*1024*1024))
           test "$du_mb" -le 300
       - name: boot appliance (qemu + KVM) and gate on serial health check
         run: |
