@@ -95,3 +95,66 @@ Research    : mkosi v25+ sandbox contract + 13-run fix chain (5 nguồn + source
 Daily-log   : journal/2026-12-16/daily-log.md
 Trạng thái  : DAY PASS (vòng §11 trơn; #302 KEEP đúng luật — DoD 1 chặn, owner đã có hồ sơ)
 ================================
+
+---
+
+# Phiên 74 — Orchestrator (cron 2026-12-17 00:30 +07 = 2026-12-16 17:30 UTC, ~16h sau p73, cùng ngày UTC — append cùng thư mục)
+
+## Issue xử lý
+- **#316** — #302 round-14: áp spec v2 D95 + tối giản rootfs + boot gate —
+  **status: done** (12 vòng r14→r25, squash `a1fbd5d`, closed completed).
+- #302 — KEEP `ci_red_dod_size` → **MERGED** (G7 approval IM owner
+  2026-12-16 record trên PR; SCR+SIA pass @ `23d03e8`).
+
+## Research
+- mkosi v27.1 source (config.py/__init__.py/qemu.py/kmod.py/apt.py/debian.py):
+  12 facts verified — `research.md` mục Phiên 74 (RepartOffline [Build] default
+  True; WithDocs default True; WithRecommends trống→apt 'none'; shlex quote
+  Environment=; skeleton-before-install; make_disk repart_dirs override; qemu
+  virtconsole không thêm hvc0; user-runtime-dir cần system bus; Debian logind
+  drop-in dbus condition; sfdisk -d format; module file-vs-dir map từ deb).
+- systemd v252 units + linux-image-6.1.0-59-amd64 deb contents (whitelist
+  module verify từng pattern).
+
+## Development
+- Nhánh: `feat/appliance-gd5-ci-job` (PR #302) — 12 vòng fix trên chính nhánh
+  (B4, r14→r25): **du 1126 → 271 MB (≤ 300 DoD 1 — không nới gate)**; boot
+  gate ×2 PASS; chuỗi headless (console=hvc0, drivers/char, bỏ unit đua,
+  /dev/console udev rule, dbus, user@1000 symlink + XDG drop-in,
+  minict-cg-delegate). Chi tiết từng vòng: `evidence/p74-appliance-rounds.txt`.
+- Decision: **D97** (deviations D95 có hồ sơ).
+- Perf: không chạm runtime minict — minictd binary `-s -w` (11.3→7.9 MB);
+  CI perf-guard xanh.
+
+## CVE Check
+- Kernel host: `5.10.134-013.15.kangaroo.al8` (local suite) + CI runner 6.8.
+- cve-check 29 entry / cve-kernel 16 entry: **0 CVE mới ảnh hưởng** — NEW duy
+  nhất CVE-2026-114150 (ASP.NET 5.9) not-affected (identical p73).
+- Files: `cve/p74.md|.json`, `cve/p74-kernel.md|.json`.
+
+## Validation "không bị nhiễm"
+- `make test-escape`: **PASS 142/13 SKIP/0 FAIL** raw identical p71→p73
+  (`evidence/p74-escape.txt`).
+- `make test-web`: **9/9 PASS** (`evidence/p74-web.txt`).
+- Host baseline: **unchanged lần 4 trên pin D94** (passwd `21d5de2d`, bash
+  `223fe856`, sudo `50d54256`; listeners 6 port infra; shadow DENIED)
+  (`evidence/p74-host-baseline.txt`).
+
+## PR
+- #302 — ready — CI: **XANH 6/6** (run 49883234020) — **MERGED `a1fbd5d`**.
+- PR ledger này — `chore(ledger): Phiên 74 close-out` — journal Phiên 74
+  (plan+addendum, research, D97, cve p74×4, evidence p74×4, daily-log mục này)
+  + ledger +2 dòng.
+
+## Monitor
+- #279: chuỗi CI main success tiếp tục (ci 49715412945 + unicode-guard
+  49715412993 @ `86cd8cb`; sau merge: runs trên `a1fbd5d` — kết quả ghi ledger).
+- #8: 0 thay đổi (upd 2026-11-17).
+- Scheduled 2026-12-16: cve-daily 49805718864 ✔, unicode-clean-daily
+  49791028090 ✔, research-log 49811383438 ✔ (fire đủ).
+
+### Kế hoạch phiên sau
+- GĐ5 tiếp theo theo roadmap a→g: (d) test sysupdate/appliance-update thật
+  (A/B có sẵn — systemd-sysupdate config còn thiếu), (g) docs appliance;
+  second-boot evidence đã có trong gate r25.
+- Monitor #279/#8 + scheduled; host baseline theo luật D94 §3.
