@@ -117,3 +117,57 @@ Quyết định vượt mốc 3 vòng §11 B4 (r4–r13): có chủ đích theo 
 r13 chạm DoD thật → dừng tay đúng luật, không nới gate, không merge đỏ (§0 giữ
 nguyên); chuỗi vòng + log gốc lưu `evidence/p73-appliance-ci-fix.txt` + issue
 #316 track việc còn lại.
+
+## Phiên 74 — mkosi v27.1 + Debian bookworm: facts đã verified trên source để tối giản rootfs (issue #316, D97)
+
+Nguồn chính: systemd/mkosi **v27.1** source (config.py, __init__.py, qemu.py,
+kmod.py, installer/apt.py, distribution/debian.py, resources/mkosi-initrd),
+systemd **v252** units, linux-image-6.1.0-59-amd64 deb contents, CI logs
+run 49854444909→49883234020. Mỗi fact dưới đây là thứ được DẶT vào config và
+xác nhận bằng run thật (không đoán):
+
+1. **mkosi.repart/ hiện diện = thay toàn bộ default template** (make_disk:
+   `if context.config.repart_dirs: definitions = repart_dirs`) — default
+   template generate bằng Python (00-esp 512M fixed + 10-root `Minimize=guess`,
+   KHÔNG phải static .conf như v20.2) → spec D95 F2/F3 phải tự-complete.
+2. **RepartOffline= thuộc [Build]** (config.py:4068, default True), không phải
+   [Output] như ghi chú v20.2 cũ.
+3. **WithDocs default True** (config.py:3171) — r14 du 732 với docs/màn của
+   MỌI package; `WithDocs=no` → apt.py bơm `DPkg::Options::=--path-exclude=`
+   cho usr/share/{doc,man,groff,gtk-doc,info} + copyright include.
+4. **WithRecommends để trống** → apt.py truyền `APT::Install-Recommends=none`
+   (str(None).lower()) — apt fallback ON; r14 log thấy apparmor/dbus/
+   firmware-linux-free recommended → pin `WithRecommends=no`.
+5. **Environment= parse bằng shlex** (config_make_dict_parser unescape=True):
+   value có space PHẢI quote `KEY="-O ^orphan_file -J size=8"` — quote được
+   shlex strip. SYSTEMD_REPART_MKFS_OPTIONS_EXT4 được merge vào env của repart
+   (mkosi chỉ tự inject khi chưa có trong config.environment).
+6. **Copy order**: skeleton (BEFORE install — dpkg dùng được cho exclude) →
+   install_distribution → extra trees → postinst; mkosi run_depmod chạy TRƯỚC
+   postinst → trim module phải depmod -b regen lại.
+7. **Apt debs nằm ngoài image** (package cache dir host-backed, package_
+   subdirs archives→archives) — /var/lib/apt/lists là phần ăn du duy nhất liên
+   apt; CleanPackageMetadata=auto có thể không chạm khi apt không trong image →
+   rm -rf /var/lib/apt trong postinst (deterministic).
+8. **Kernel module map**: linux-image-6.1.0-59-amd64 ~270 MB modules;
+   `fs/mbcache.ko` + `fs/binfmt_misc.ko` là FILE trực tiếp dưới kernel/fs/
+   (pattern dir không bắt được — r18 chứng minh bằng "Unknown symbol
+   mb_cache_entry_find_next"); drivers/{rtc,idle,clocksource}, kernel/, 
+   security/keys = builtin (không .ko). Whitelist cuối = 32 MB.
+9. **qemu serial**: v27 qemu.py non-interactive = `-device virtconsole` +
+   KHÔNG tự thêm console=hvc0 (kernel_command_line setting không default) →
+   phải `console=hvc0` cuối cmdline + drivers/char (virtio_console.ko).
+10. **user@.service = BindsTo user-runtime-dir@%i**; systemd-user-runtime-dir
+    CẦN system bus (sd-bus connect fail → exit 1 — r21); Debian drop-in
+    systemd-logind.service.d: `ConditionPathExists=|/usr/bin/dbus-daemon
+    |dbus-broker` → logind SKIP không có dbus → linger không spawn user
+    manager (r20 marker) → chuỗi headless: dbus (+2M) + symlink
+    user-runtime-dir@1000/user@1000 vào multi-user + drop-in
+    XDG_RUNTIME_DIR (PID1 không set như logind/pam_systemd — r22) +
+    minict-cg-delegate (chown user-1000.slice + subtree controllers — r23
+    FAIL 'writable=no') → r24 PASS all 5.
+11. **sfdisk -d** format: `start= 2048, size= 8192, type=<UUID>` (số có
+    padding space; type là UUID, không phải tên) — root = dòng partition CUỐI
+    (ESP đầu). debugfs rdump trên runner r16 trống (best-effort diagnostics).
+12. **systemd 252 không parse `StandardOutput=console`** (warning "Failed to
+    parse output specifier") — relay journald (forward_to_console) đủ.

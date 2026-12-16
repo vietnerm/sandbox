@@ -1,0 +1,77 @@
+# Phiên 74 (2026-12-16) — #302 appliance round-14→25 chain (issue #316)
+# Mỗi round: head → run → kết quả thật → root-cause → fix. Điểm dừng luật D96:
+# lỗi chuyển từ deterministic sang DoD thật = dừng; đây là chuỗi DoD thật được
+# xử lý bằng cắt nội dung + fix headless chain, không nới gate (du ≤ 300M là
+# luật manifest §1/§7 GĐ5).
+#
+# r14 | 329d099 | 49854444909 | build v2 PASS (mkosi build xanh lần đầu với
+#     mkosi.repart/ thay default template) | gate: stat 4609 MB ✔ band (padding
+#     sparse CONFIRMED — p70/p71 đúng), du 1126→732 MB | fix: WithDocs=no
+#     (v27.1 default True — config.py:3171, mọi package bốc doc/man/groff/
+#     gtk-doc/info), F1 RepartOffline vào [Build] (v27.1), Environment= shlex
+#     quote, diagnostics sfdisk (regex type-name sai → chưa dump được) |
+# r15 | b1a06b7 | 49858715716 | du 732→395 | root A 2G→1G + padding 2G→1G
+#     (fs 2G metadata ~40M ăn DoD), journal 32M, WithRecommends=no (apt.py
+#     truyền str(None)→'none', apt fallback recommends ON — log thấy
+#     apparmor/dbus/firmware-linux-free), postinst drop-list module trim +
+#     depmod -b regen + initramfs/hwdb/catalog/locale/man rm, ci.yml fix regex
+#     (sfdisk -d in UUID) | diagnostics vẫn trống (runner sfdisk format khác) |
+# r16 | 5cf0146 | 49861888922 | du 395→267 — SIZE GATES PASS LẦN ĐẦU | module
+#     drop-list → WHITELIST (135→30 MB): arch/x86 (trừ kvm) crypto drivers/
+#     base/block/char/firmware/idle/pci/ptp/rtc/tty/virtio + net veth/tun/tap/
+#     failover + fs ext4/jbd2/mbcache/overlayfs/fuse/efivarfs/pstore/binfmt_
+#     misc/nls + kernel(lib,mm,trace-trừ) + net ipv4/ipv6/netfilter/sched;
+#     rm /boot config-*/System.map-* (CopyFiles=/boot:/ sẽ clone sang ESP
+#     — trừ 2 phía); busybox drop; journal 8M; diagnostics log nguyên văn
+#     sfdisk -d + root = dòng partition CUỐI | boot gate mới chạy lần đầu:
+#     UEFI Boot0001 OK → 300s IM LẶNG (chưa thấy nguyên nhân) |
+# r17 | cc04c99 | 49864400376 | console=XOAY CHIỀU: serial hiện kernel+initrd
+#     log | mkosi v27 qemu attach virtconsole (qemu.py -device virtconsole,
+#     verified source) và KHÔNG thêm console=hvc0 (kernel_command_line no
+#     default) → ttyS0 không nối đâu | fix: console=hvc0 (console cuối =
+#     /dev/console cho journald forward) + whitelist thêm drivers/char
+#     (virtio_console.ko) | boot fail MỚI: ext4 Unknown symbol
+#     mb_cache_entry_find_next |
+# r18 | c7fe0b7 | 49866861372 | mbcache root cause verified trên deb thật:
+#     fs/mbcache.ko + fs/binfmt_misc.ko là FILE dưới kernel/fs/ — pattern
+#     'fs/mbcache' không match | fix: 'fs/mbcache.ko*' 'fs/binfmt_misc.ko*'
+#     (các pattern còn lại verified từng cái; drivers/{rtc,idle,clocksource},
+#     kernel/, security/keys = builtin không có .ko) | boot ĐẾN login prompt +
+#     THẤY 2 repart chạy song song (builtin systemd-repart.service +
+#     repart-slot-b.service tự chế D95 F6) → im lặng hoàn toàn sau đó |
+# r19 | aa92a3d | (không có run riêng — fix tiếp) | bỏ repart-slot-b.service
+#     (đua với builtin — p68: 252.39 ship unit, WantedBy=sysinit +
+#     ConditionPathExists=/usr/lib/repart.d); health StandardOutput=console +
+#     usermod -aG tty lab | validate M5 đổi: custom unit = LỖI (8 controls) |
+# r20 | e2c1908 | 49871976843 | MINICT-BOOT marker LẦN ĐẦU chào serial:
+#     'linger=lab, usermgr=inactive' suốt 300s | root cause: Debian drop-in
+#     systemd-logind.service.d ConditionPathExists=|/usr/bin/dbus-daemon
+#     |dbus-broker → logind SKIP khi không có dbus (WithRecommends=no đã bỏ
+#     dbus từ r15) | fix: udev rule /dev/console 0620 root:tty + boot marker
+#     unit + artifact upload boot-serial |
+# r21 | d1ad69f | 49874392126 | symlink user-runtime-dir@1000 + user@1000
+#     vào multi-user (start trực tiếp, không logind) | runtime-dir FAIL:
+#     'Failed to connect to system bus' — systemd-user-runtime-dir dùng sd-bus |
+# r22 | c9cb038 | 49876514093 | thêm dbus (~2 MB — du 269→271) |
+#     runtime-dir PASS ✔ /run/user/1000 ✔ nhưng user@1000 exit 1: systemd[313]
+#     'Trying to run as user instance, but $XDG_RUNTIME_DIR is not set' |
+# r23 | f148529 | 49878735220 | user@1000 STARTED ✔ minictd started ✔ health
+#     chạy T+60 output LÊN serial ✔ (journald relay user message hoạt động;
+#     StandardOutput=console không hợp lệ trên 252 — warning, bỏ) |
+#     4/5 checks PASS, FAIL duy nhất: 'cgroup v2 delegation — user-1000.slice
+#     writable=no' (logind thường chown slice, không có logind) |
+# r24 | b77dce2 | 49881013868 | minict-cg-delegate.service (root, After=
+#     user@1000): chown -R lab:lab user-1000.slice + printf controllers vào
+#     subtree_control + MINICT-BOOT cg-delegate | **APPLIANCE SUCCESS** —
+#     du 271 ≤ 300, health PASS all 5 cả boot |
+# r25 | 23d03e8 | 49883234020 | boot lần 2 trong gate (SIA medium: DoD (g)
+#     cần evidence boot lại) | **6/6 JOBS SUCCESS — repart no-op + health
+#     PASS lần 2 @ 97.4s** | squash #302 = a1fbd5d (merge 2026-12-16T19:35Z,
+#     G7 approval IM owner 2026-12-16 record trên PR) |
+#
+# Số đo cuối (run 49883234020, head 23d03e8):
+#   stat = 2685423616 bytes (2561 MB) — band [2G+384M, 2G+640M] ✔
+#   du   = 271 MB ≤ 300 MB ✔ (DoD 1 manifest §7 GĐ5)
+#   modules giữ 32 MB (whitelist) — linux-image ship ~270 MB
+#   boot1 health PASS @ 97.3s; boot2 (no-op repart) health PASS @ 97.4s
+#   6/6 jobs: build-test console kvm scan perf appliance
