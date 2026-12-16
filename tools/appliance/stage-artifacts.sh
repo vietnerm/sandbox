@@ -16,13 +16,13 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 stage="$root/tools/appliance/stage"
 
-test -f "$root/bin/minict"          || { echo "stage: missing bin/minict — run make build first"; exit 1; }
+test -f "$root/sandbox/minict"      || { echo "stage: missing sandbox/minict — run make build first"; exit 1; }
 test -f "$root/minictd/bin/minictd" || { echo "stage: missing minictd/bin/minictd — run make -C minictd first"; exit 1; }
 test -f "$root/console/out/index.html" || { echo "stage: missing console/out — run make console first"; exit 1; }
 
 rm -rf "$stage"
 mkdir -p "$stage/bin" "$stage/console"
-cp "$root/bin/minict" "$stage/bin/"
+cp "$root/sandbox/minict" "$stage/bin/"
 cp "$root/minictd/bin/minictd" "$stage/bin/"
 if [[ -f "$root/minictd/bin/minict-exec" ]]; then
     cp "$root/minictd/bin/minict-exec" "$stage/bin/"
