@@ -328,16 +328,18 @@ Nếu tất cả xanh → ghi "DAY PASS" vào cuối daily-log. Nếu có đỏ 
    (giai đoạn hiện tại + thứ tự mục nằm ngay mục "Giai đoạn N" của file đó; hướng
    tổng thể 5 giai đoạn xem `idea/manifest.md` §7).
 
-**Giai đoạn hiện tại: GĐ4 — Backend microVM Firecracker — ƯU TIÊN SỐ 1** (owner mở 2026-11-26,
-chốt ưu tiên 2026-11-27; manifest §8). Thứ tự chọn việc:
-1. `type:security` p0/p1 (hiện: #220 pasta).
-2. `docs/roadmap.md` "Giai đoạn 4" mục **1b** (làm được khi chưa có KVM), theo thứ tự a→g;
-   phần cần `/dev/kvm` env-gated: SKIP ở job thường, chạy thật ở job `kvm`; không giả lập kết quả.
-3. Mục 1 + 2 (code thật + benchmark): CI đã có KVM (job `kvm` trong `ci.yml`, probe #225),
-   nên test cần `/dev/kvm` phải chạy thật ở job đó, không SKIP.
-Mọi việc khác (#218, #219, #221, Track M3e/M4/M5, desktop GUI) **hoãn tới sau GĐ4**: không
-nhận dù issue còn mở. Mục nào ghi "chờ owner duyệt" thì chỉ làm tài liệu thiết kế. Mỗi PR
-thêm tính năng ghi câu trả lời hai phép thử manifest §3.
+**Giai đoạn hiện tại: GĐ5 — Appliance OS — ƯU TIÊN SỐ 1** (owner mở 2026-12-11 qua chat,
+quyết hướng A của #294; manifest §8 — "dừng hỏi owner trước khi mở GĐ5" đã thỏa mãn).
+Thứ tự chọn việc:
+1. `type:security` p0/p1 (chen ngang trước mọi việc khác).
+2. `docs/roadmap.md` "Giai đoạn 5 — Appliance OS" theo thứ tự a→g (mkosi image + health/update
+   + docs); phần cần build/boot (mkosi, qemu) env-gated: chạy thật ở job `appliance`
+   (runner KVM); không giả lập kết quả.
+3. #279 (flake monitor) + #8 (CVE vendor track) tiếp tục mỗi phiên; Track M4 (cluster)
+   vẫn chờ owner duyệt thiết kế.
+Mọi việc khác không thuộc GĐ5 roadmap nhận đều phải hỏi owner trước. Mục nào ghi
+"chờ owner duyệt" thì chỉ làm tài liệu thiết kế. Mỗi PR thêm tính năng ghi câu trả lời
+hai phép thử manifest §3.
 
 Khi roadmap trống hoặc không khả thi (mọi mục bị chặn môi trường/owner), mở issue
 `type:chore` `area:docs` đề xuất cập nhật `docs/roadmap.md` — không tự chế việc mới
