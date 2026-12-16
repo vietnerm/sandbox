@@ -51,6 +51,12 @@ if grep -q '^kvm:' "$BR/etc/group"; then
     UMOD="$(command -v usermod || true)"
     "${UMOD:-/usr/sbin/usermod}" --root "$BR" -aG kvm lab
 fi
+# tty group for /dev/console writes (StandardOutput=console on the health
+# unit, r19): /dev/console is root:tty 0620 — lab must be in tty.
+if grep -q '^tty:' "$BR/etc/group"; then
+    UMOD="$(command -v usermod || true)"
+    "${UMOD:-/usr/sbin/usermod}" --root "$BR" -aG tty lab
+fi
 
 # ---- 2. cgroup v2 delegation (§5 prerequisite; Phiên 56 source) ----------
 mkdir -p "$BR/etc/systemd/system/user@.service.d"
@@ -107,6 +113,13 @@ After=minictd.service
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/minict-health
+# The CI boot gate greps the serial console for MINICT-HEALTH. User-manager
+# messages are not guaranteed to be relayed to /dev/console by journald
+# forwarding, so write straight to the console: lab is in the tty group
+# (below) and /dev/console is root:tty 0620 (CI r18: serial silent after
+# the login prompt even though the user manager should have run).
+StandardOutput=console
+StandardError=journal
 SVC
 cat > "$HOME_DIR/.config/systemd/user/minict-health.timer" <<'TMR'
 [Unit]
@@ -122,13 +135,17 @@ TMR
 ln -sf "$HOME_DIR/.config/systemd/user/minict-health.timer" \
        "$HOME_DIR/.config/systemd/user/default.target.wants/minict-health.timer"
 
-# ---- 8. first-boot A/B clone enable (D95 F6) + rootfs trim (DoD 1) -------
-# repart-slot-b.service ships via mkosi.extra/usr/lib/systemd/system; mkosi
-# extra trees are copied as plain trees, so the enable symlink is created
-# here (idempotent) instead of relying on symlink preservation.
-mkdir -p "$BR/etc/systemd/system/multi-user.target.wants"
-ln -sf /usr/lib/systemd/system/repart-slot-b.service \
-       "$BR/etc/systemd/system/multi-user.target.wants/repart-slot-b.service"
+# ---- 8. first-boot A/B clone + rootfs trim (DoD 1) ------------------------
+# A/B clone: Debian bookworm ships systemd-repart.service (WantedBy=
+# sysinit.target, ConditionPathExists=/usr/lib/repart.d — 252.39 verified
+# p68) which runs `systemd-repart --dry-run=no` against our payload
+# (60-root-a placeholder + 70-root-b CopyBlocks=auto). CI r18 (run
+# 49866861372) measured the built-in unit cloning A→B correctly (A 1G +
+# B 1G + ESP, Σ padding 0). Do NOT add a second unit: r18 had BOTH the
+# built-in unit and a custom repart-slot-b.service cloning concurrently →
+# partition-table reread race → silent system freeze after the login
+# prompt. The custom unit is gone; the built-in one is the single owner.
+# (Rootfs trim moved to the D95 F6 deviation record — journal 2026-12-16.)
 
 # Rootfs trim for DoD 1 (issue #316 round-14/15; v1 baseline du 1126 MB,
 # round-14 measured du 732 MB with docs/locale/apt-state already handled).

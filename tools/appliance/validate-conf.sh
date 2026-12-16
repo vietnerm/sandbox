@@ -19,8 +19,10 @@
 #       console= trên KernelCommandLine — v24 đã bỏ console mặc định)
 #   M5  spec v2 A/B (D95, issue #316 round-14): nếu mkosi.repart/ tồn tại thì
 #       bộ definitions phải tự-complete (00-esp fixed 512M vfat + 50-root
-#       ext4 fixed 2G + PaddingMinBytes, KHÔNG Minimize=) và payload A/B
-#       phải đủ (60 placeholder trước 70 CopyBlocks=auto + unit first-boot)
+#       ext4 fixed + PaddingMinBytes, KHÔNG Minimize=) và payload A/B phải
+#       đủ (60 placeholder trước 70 CopyBlocks=auto). A/B clone chạy bằng
+#       unit builtin systemd-repart.service của bookworm (r18: unit riêng
+#       bị đua với builtin → freeze); KHÔNG đòi unit file custom nữa.
 #   --self-test  negative controls: sample sai phải bị bắt toàn bộ
 #
 # Usage: bash tools/appliance/validate-conf.sh [--self-test]
@@ -108,8 +110,9 @@ $(grep -nE 'mkosi[[:space:]]+(-[A-Za-z][[:space:]]+)*-U([[:space:]]|$)' "$f" | h
             grep -qE '^[[:space:]]*CopyBlocks=' "$ext/repart.d/60-root-a.conf"; then
             bad M5 "60-root-a.conf phải là placeholder thuần (không CopyBlocks=) — CopyBlocks=auto khớp A sẽ overwrite A"
         fi
-        [[ -f "$ext/systemd/system/repart-slot-b.service" ]] || \
-            bad M5 "thiếu repart-slot-b.service (unit first-boot clone, D95 F6)"
+        if [[ -f "$ext/systemd/system/repart-slot-b.service" ]]; then
+            bad M5 "repart-slot-b.service KHÔNG được có — đua với unit builtin systemd-repart.service (r18: freeze); builtin đã chạy systemd-repart --dry-run=no lúc sysinit"
+        fi
     fi
 }
 
@@ -141,13 +144,18 @@ if [[ "${1:-}" == "--self-test" ]]; then
         > "$t/tools/appliance/mkosi.repart/50-root.conf"
     printf '[Partition]\nType=root\n' > "$t/tools/appliance/mkosi.extra/usr/lib/repart.d/60-root-a.conf"
     printf '[Partition]\nType=root\nCopyBlocks=auto\n' > "$t/tools/appliance/mkosi.extra/usr/lib/repart.d/70-root-b.conf"
-    printf '[Unit]\nAfter=local-fs.target\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/systemd-repart --dry-run=no\n' \
-        > "$t/tools/appliance/mkosi.extra/usr/lib/systemd/system/repart-slot-b.service"
     out="$(run_checks "$t" 2>&1)"
     grep -q "Minimize" <<<"$out" || { echo "self-test: M5 missed Minimize= in 50-root.conf"; FAIL=1; }
+    # M5 negative control 3: custom repart-slot-b.service (racy duplicate of
+    # the builtin systemd-repart.service) must be rejected.
+    mkdir -p "$t/tools/appliance/mkosi.extra/usr/lib/systemd/system"
+    printf '[Unit]\n[Service]\nExecStart=/usr/bin/systemd-repart --dry-run=no\n' \
+        > "$t/tools/appliance/mkosi.extra/usr/lib/systemd/system/repart-slot-b.service"
+    out="$(run_checks "$t" 2>&1)"
+    grep -q "KHÔNG được có" <<<"$out" || { echo "self-test: M5 missed racy custom repart unit"; FAIL=1; }
     rm -rf "$t"
     if [[ $FAIL -eq 0 ]]; then
-        echo "validate-conf self-test: PASS (7 negative controls caught)"
+        echo "validate-conf self-test: PASS (8 negative controls caught)"
     else
         echo "validate-conf self-test: FAIL"
     fi
