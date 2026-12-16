@@ -188,24 +188,27 @@ jobs:
           echo "stat = $sz bytes ($((sz/1048576)) MB virtual = 1M GPT + 512M ESP + 1G root A + 1G padding)"
           echo "du   = ${du_mb} MB (sparse-aware content footprint)"
           # --- diagnostics (non-blocking, #316): rootfs content breakdown for
-          # size tuning. Dump the root partition (Linux fs GUID 0FC63DAF-… —
-          # sfdisk -d prints type UUIDs, not names; round-14 regex matched
-          # nothing) out of the image sparse, walk it read-only with debugfs,
-          # du the top dirs. Never gates; deleted before the job ends.
-          sfdisk -d "$img" 2>/dev/null | \
-            sed -n 's/.*start= *\([0-9]*\), *size= *\([0-9]*\), *type=0FC63DAF.*/\1 \2/p' \
-            > /tmp/root-sect.txt || true
+          # size tuning. Root = the LAST partition line of sfdisk -d (ESP is
+          # first; no type-string dependence — round-14/15 regexes missed the
+          # runner format). Every step here is best-effort (|| true).
+          sfdisk -d "$img" > /tmp/sfdisk-dump.txt 2>&1 || true
+          echo "--- sfdisk -d ---"
+          cat /tmp/sfdisk-dump.txt || true
+          sed -n 's/.*start= *\([0-9]*\), *size= *\([0-9]*\), *type=.*/\1 \2/p' \
+            /tmp/sfdisk-dump.txt | tail -1 > /tmp/root-sect.txt || true
           if [[ -s /tmp/root-sect.txt ]]; then
-            read -r start sect < /tmp/root-sect.txt
-            dd if="$img" of=/tmp/root.img bs=512 skip="$start" count="$sect" \
-              iflag=fullblock status=none
-            debugfs -R "rdump / /tmp/rootfs" /tmp/root.img >/dev/null 2>&1 || true
-            echo "--- rootfs du breakdown (top 20, MB) ---"
-            du -sm /tmp/rootfs/* /tmp/rootfs/usr/* 2>/dev/null | sort -rn | head -20 || true
-            echo "--- kernel + ESP sizes ---"
-            du -sm /tmp/rootfs/usr/lib/modules/* /tmp/rootfs/boot 2>/dev/null || true
-            rm -rf /tmp/root.img /tmp/rootfs /tmp/root-sect.txt
+            read -r start sect < /tmp/root-sect.txt || true
+            if [[ -n "${start:-}" && -n "${sect:-}" ]]; then
+              dd if="$img" of=/tmp/root.img bs=512 skip="$start" count="$sect" \
+                iflag=fullblock status=none || true
+              debugfs -R "rdump / /tmp/rootfs" /tmp/root.img >/dev/null 2>&1 || true
+              echo "--- rootfs du breakdown (top 20, MB) ---"
+              du -sm /tmp/rootfs/* /tmp/rootfs/usr/* 2>/dev/null | sort -rn | head -20 || true
+              echo "--- kernel + boot + ESP sizes ---"
+              du -sm /tmp/rootfs/usr/lib/modules/* /tmp/rootfs/boot /tmp/rootfs/usr/lib/firmware 2>/dev/null || true
+            fi
           fi
+          rm -rf /tmp/root.img /tmp/rootfs /tmp/root-sect.txt /tmp/sfdisk-dump.txt || true
           # --- gates (D95 F7, round-15 geometry): stat bám công thức sparse
           # 1M GPT + 512M ESP + 1G root A + 1G padding (band ±), du ≤ 300M
           # giữ đúng tinh thần DoD 1 của manifest §7 GĐ5 (manifest §1:

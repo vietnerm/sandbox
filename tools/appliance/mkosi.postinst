@@ -133,59 +133,68 @@ ln -sf /usr/lib/systemd/system/repart-slot-b.service \
 # Rootfs trim for DoD 1 (issue #316 round-14/15; v1 baseline du 1126 MB,
 # round-14 measured du 732 MB with docs/locale/apt-state already handled).
 #
-# (a) Kernel module trim — the bookworm linux-image ships ~270 MB of modules;
-# a headless rootless qemu appliance needs a small fixed subset. Drop the
-# heavy irrelevant subtrees, keep virtio (disk/net), 8250 serial (console),
-# veth/tun/tap (minict/pasta), netfilter (pasta NAT), ext4 stack, efivarfs/
-# pstore, crypto. mkosi's own run_depmod ran BEFORE this script → regenerate
-# the depmap afterwards. Boot path is unaffected: the initrd is built by
-# mkosi-initrd with its own module set (round-15, #316).
+# (a) Kernel module whitelist — the bookworm linux-image ships ~270 MB of
+# modules; round-15 drop-list kept 135 MB, round-16 flips to an explicit
+# whitelist copy (~60 MB): virtio (disk/net/ring + failover), 8250 serial
+# (console), veth/tun/tap (minict/pasta), netfilter stack (pasta NAT via
+# nftables), ext4 stack, overlayfs (minict sandbox rootfs), efivarfs/pstore,
+# crypto, ipv4/ipv6/sched. mkosi's own run_depmod ran BEFORE this script →
+# regenerate the depmap afterwards. Boot path unaffected: the initrd is
+# built by mkosi-initrd with its own module set (#316 round-16).
 KVER="$(ls "$BR/usr/lib/modules" 2>/dev/null | head -1 || true)"
 if [[ -n "$KVER" && -d "$BR/usr/lib/modules/$KVER/kernel" ]]; then
     KD="$BR/usr/lib/modules/$KVER/kernel"
-    for d in \
-        drivers/media drivers/staging drivers/infiniband drivers/gpu \
-        drivers/usb drivers/hid drivers/i2c drivers/mtd drivers/ata \
-        drivers/scsi drivers/nvme drivers/pcmcia drivers/isdn drivers/parport \
-        drivers/w1 drivers/leds drivers/sound drivers/audio drivers/spi \
-        drivers/md drivers/mmc drivers/ntb drivers/fpga drivers/firewire \
-        drivers/uio drivers/vfio drivers/vme drivers/cxl drivers/counter \
-        drivers/dma drivers/perf drivers/platform drivers/power \
-        drivers/regulator drivers/remoteproc drivers/rpmsg drivers/siox \
-        drivers/soc drivers/thermal drivers/char/tpm drivers/char/agp \
-        drivers/net/wireless drivers/net/ethernet drivers/net/wwan \
-        drivers/net/wan drivers/net/can \
-        arch/x86/kvm kernel/trace \
-        net/wireless net/bluetooth net/can net/dsa net/phonet net/rds \
-        net/sctp net/tipc net/x25 net/ax25 net/decnet net/appletalk \
-        net/atm net/mpls net/l2tp net/openvswitch net/bridge \
-        fs/btrfs fs/xfs fs/f2fs fs/nfs fs/nfsd fs/cifs fs/ksmbd fs/afs \
-        fs/ceph fs/ocfs2 fs/ubifs fs/udf fs/hfs fs/hfsplus fs/minix \
-        fs/sysv fs/qnx6 fs/adfs fs/affs fs/befs fs/bfs fs/cramfs fs/efs \
-        fs/freevxfs fs/jfs fs/omfs fs/romfs fs/squashfs fs/ufs fs/exfat \
-        fs/fat \
-    ; do
-        rm -rf "$KD/$d" 2>/dev/null || true
+    KNEW="$(mktemp -d)"
+    PATS=(
+        arch/x86 crypto drivers/base drivers/block drivers/clocksource
+        drivers/firmware drivers/idle drivers/pci drivers/ptp drivers/rtc
+        drivers/tty drivers/virtio
+        drivers/net/veth.ko* drivers/net/tun.ko* drivers/net/tap.ko*
+        drivers/net/failover.ko* drivers/net/net_failover.ko*
+        fs/ext4 fs/jbd2 fs/mbcache fs/overlayfs fs/fuse fs/efivarfs
+        fs/pstore fs/binfmt_misc fs/nls
+        kernel lib mm net/ipv4 net/ipv6 net/netfilter net/sched
+        security/keys
+    )
+    for p in "${PATS[@]}"; do
+        for src in "$KD"/$p; do
+            [[ -e "$src" ]] || continue
+            rel="${src#"$KD"/}"
+            mkdir -p "$KNEW/$(dirname "$rel")"
+            cp -a "$src" "$KNEW/$rel"
+        done
     done
+    # guest-side KVM host modules and ftrace are not needed in the appliance
+    rm -rf "$KNEW/arch/x86/kvm" "$KNEW/kernel/trace" 2>/dev/null || true
+    rm -rf "$KD"
+    mv "$KNEW" "$KD"
     DEPMOD="$(command -v depmod || echo /usr/sbin/depmod)"
     "$DEPMOD" -b "$BR" "$KVER" 2>/dev/null || \
         echo "postinst: depmod unavailable — modules.dep left stale (kept modules still load)" >&2
-    echo "postinst: module trim done ($(du -sm "$KD" | cut -f1) MB kept)"
+    echo "postinst: module whitelist done ($(du -sm "$KD" | cut -f1) MB kept)"
 fi
 
 # (b) initramfs-tools trees — mkosi builds its own initrd (mkosi-initrd); the
 # distro package's generators and caches are dead weight in the appliance
 # (round-15). No distro initrd exists in /boot: dpkg ran with --no-triggers,
-# so update-initramfs never fired (verified in round-14 job log).
+# so update-initramfs never fired (verified in round-14 job log). klibc/cpio
+# were pulled in only by initramfs-tools — dead too (round-16).
 rm -rf "$BR/usr/share/initramfs-tools" "$BR/var/lib/initramfs-tools" \
-       "$BR/etc/initramfs-tools" 2>/dev/null || true
+       "$BR/etc/initramfs-tools" "$BR/usr/lib/klibc" \
+       "$BR"/usr/bin/*klibc* 2>/dev/null || true
 
-# (c) udev hwdb + systemd catalog — headless appliance has no input devices
+# (c) /boot metadata files — config-*/System.map-* are debugging aids; they
+# would otherwise be copied to the ESP by CopyFiles=/boot:/ and stay in the
+# rootfs (round-16: −24 MB total). vmlinuz-*/initrd.img-* stay (ESP needs
+# them; loader entries reference /boot paths).
+rm -f "$BR"/boot/config-* "$BR"/boot/System.map-* 2>/dev/null || true
+
+# (d) udev hwdb + systemd catalog — headless appliance has no input devices
 # to match; mkosi strips the same trees from its initrd (round-15).
 rm -rf "$BR/usr/lib/udev/hwdb.d" "$BR/usr/lib/udev/hwdb.bin" \
        "$BR/usr/lib/systemd/catalog" 2>/dev/null || true
 
-# (d) mutable install state + doc-tree belt (round-14). Unpack-time excludes
+# (e) mutable install state + doc-tree belt (round-14). Unpack-time excludes
 # (WithDocs=no → mkosi DPkg::Options) keep doc/man out of packages; the
 # skeleton dpkg.cfg.d is informative for any in-image dpkg runs. This drops
 # the mutable state that still lands in the buildroot during install: apt
