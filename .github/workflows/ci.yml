@@ -148,13 +148,18 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap qemu-system-x86 >/dev/null
-          python3 -m pip install --user --break-system-packages mkosi
+          # mkosi is NOT on PyPI ("versions: none", issue #305) — install from
+          # the git URL as tools/appliance/README.md prescribes, pinned to the
+          # latest stable tag (>= v25 schema of mkosi.conf; verified v28~devel).
+          python3 -m pip install --user --break-system-packages "git+https://github.com/systemd/mkosi.git@v27.1"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           mkosi --version
       - name: build control-plane artifacts (bin/minict + minictd + console)
         run: make build && make -C minictd && make console
-      - name: mkosi -U build (appliance image, rootless via userns)
-        run: cd tools/appliance && mkosi -U build
+      - name: validate mkosi.conf guard (issue #305, fail-fast before build)
+        run: bash tools/appliance/validate-conf.sh
+      - name: mkosi build (appliance image, rootless via userns)
+        run: cd tools/appliance && mkosi build
       - name: image size <= 300 MB (GĐ5 DoD 1)
         run: |
           img=$(ls tools/appliance/mkosi.output/*.raw 2>/dev/null | head -1)
@@ -167,7 +172,7 @@ jobs:
           cd tools/appliance
           # health runs at boot (user timer OnBootSec=1min) and logs to the
           # serial console via systemd.journald.forward_to_console=1
-          timeout 300 mkosi -U qemu > boot-serial.log 2>&1 || true
+          timeout 300 mkosi qemu > boot-serial.log 2>&1 || true
           grep -q "MINICT-HEALTH: PASS all 5 checks" boot-serial.log || {
             echo "--- boot serial tail ---"; tail -40 boot-serial.log; exit 1; }
           tail -5 boot-serial.log

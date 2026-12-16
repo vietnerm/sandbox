@@ -11,8 +11,9 @@
 # Kiểm:
 #   M1  mkosi.conf không chứa Format=gpt_ext4      (→ dùng `disk`)
 #   M2  không invocation mkosi nào mang cờ -U (Makefile, tools/appliance/**,
-#       docs/appliance.md — KHÔNG quét .github/workflows/**: file G7, owner
-#       review; PR #302 được báo riêng trong comment thread)
+#       docs/appliance.md, và TỪ 2026-12-16 cả .github/workflows/*.yml — hole
+#       từng để `-U` lọt vào job appliance của PR #302; PR đó merge với G7
+#       owner approval qua IM 2026-12-16 sau khi B4 fix đúng lỗi này)
 #   M3  mkosi.conf không dùng section [Host] hay QemuKvm (deprecation v25+)
 #   M4  mkosi.conf đủ key bắt buộc sau migrate (Format=disk, Bootable, KVM=yes,
 #       console= trên KernelCommandLine — v24 đã bỏ console mặc định)
@@ -39,6 +40,7 @@ run_checks() { # <repo-root>
     # Regex chặt: chỉ bắt invocation thật `mkosi [-f ...] -U ...`, không bắt
     # câu văn chứa cả từ "mkosi" và "-U" ở hai đầu dòng.
     for f in "$root/Makefile" "$root/docs/appliance.md" \
+             "$root"/.github/workflows/*.yml \
              "$root"/tools/appliance/*.md "$root"/tools/appliance/*.sh \
              "$conf"; do
         [[ -f "$f" ]] || continue
@@ -71,18 +73,21 @@ $(grep -nE 'mkosi[[:space:]]+(-[A-Za-z][[:space:]]+)*-U([[:space:]]|$)' "$f" | h
 if [[ "${1:-}" == "--self-test" ]]; then
     # Negative controls trên sample trong tempdir — không đụng repo thật.
     t="$(mktemp -d)"
-    mkdir -p "$t/tools/appliance"
+    mkdir -p "$t/tools/appliance" "$t/.github/workflows"
     printf '[Output]\nFormat=gpt_ext4\nBootable=yes\n\n[Host]\nQemuKvm=yes\n' \
         > "$t/tools/appliance/mkosi.conf"
     printf 'appliance:\n\tcd tools/appliance && mkosi -U build\n' > "$t/Makefile"
+    printf '      - run: cd tools/appliance && mkosi -U build\n' \
+        > "$t/.github/workflows/ci.yml"
     out="$(run_checks "$t" 2>&1)"
     grep -q "FAIL M1" <<<"$out" || { echo "self-test: M1 missed gpt_ext4"; FAIL=1; }
     grep -q "FAIL M2" <<<"$out" || { echo "self-test: M2 missed -U"; FAIL=1; }
+    grep -q "ci.yml" <<<"$out" || { echo "self-test: M2 missed workflow YAML scan"; FAIL=1; }
     grep -q "FAIL M3" <<<"$out" || { echo "self-test: M3 missed QemuKvm/[Host]"; FAIL=1; }
     grep -q "FAIL M4" <<<"$out" || { echo "self-test: M4 missing-key check missed"; FAIL=1; }
     rm -rf "$t"
     if [[ $FAIL -eq 0 ]]; then
-        echo "validate-conf self-test: PASS (4 negative controls caught)"
+        echo "validate-conf self-test: PASS (5 negative controls caught)"
     else
         echo "validate-conf self-test: FAIL"
     fi
