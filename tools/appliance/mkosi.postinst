@@ -122,7 +122,31 @@ TMR
 ln -sf "$HOME_DIR/.config/systemd/user/minict-health.timer" \
        "$HOME_DIR/.config/systemd/user/default.target.wants/minict-health.timer"
 
-# ---- 8. ownership + state-dir permissions (D47/S4 pattern) ---------------
+# ---- 8. first-boot A/B clone enable (D95 F6) + rootfs trim (DoD 1) -------
+# repart-slot-b.service ships via mkosi.extra/usr/lib/systemd/system; mkosi
+# extra trees are copied as plain trees, so the enable symlink is created
+# here (idempotent) instead of relying on symlink preservation.
+mkdir -p "$BR/etc/systemd/system/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/repart-slot-b.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/repart-slot-b.service"
+
+# Rootfs trim for DoD 1 (issue #316 round-14; v1 baseline du 1126 MB > 300 MB).
+# Unpack-time excludes (mkosi DPkg::Options + mkosi.skeleton dpkg.cfg.d) keep
+# doc/man/locale trees out of the packages; this drops the mutable state that
+# still lands in the buildroot during install and that a runtime appliance
+# never needs: apt index lists, apt cache, logs. journald is volatile (run
+# below /run) and recreate their dirs on boot.
+rm -rf "$BR"/var/lib/apt/lists/* 2>/dev/null || true
+rm -rf "$BR"/var/lib/apt/lists/.* 2>/dev/null || true
+rm -rf "$BR"/var/cache/apt/* 2>/dev/null || true
+rm -rf "$BR"/var/log/* 2>/dev/null || true
+if [[ -d "$BR/usr/share/locale" ]]; then
+    find "$BR/usr/share/locale" -mindepth 1 -maxdepth 1 ! -name locale.alias \
+        -exec rm -rf {} + 2>/dev/null || true
+fi
+rm -rf "$BR/usr/share/lintian" "$BR/usr/share/bug" 2>/dev/null || true
+
+# ---- 9. ownership + state-dir permissions (D47/S4 pattern) ---------------
 # Unprivileged mkosi build (CI): single-uid userns — chown() to unmapped
 # uid 1000 fails EINVAL (CI round 7, run 49703206208). Best-effort chown
 # for privileged builds; unprivileged builds fix ownership at FIRST BOOT

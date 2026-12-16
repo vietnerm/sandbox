@@ -178,19 +178,36 @@ jobs:
         run: bash tools/appliance/validate-conf.sh
       - name: mkosi build (appliance image, rootless via userns)
         run: cd tools/appliance && mkosi build
-      - name: image size gate (GĐ5 DoD 1 — du content ≤ 300 MB; stat logged)
+      - name: image size diagnostics + gates (GĐ5 DoD 1 — D95 F7, #316 round-14)
         run: |
           img=$(ls tools/appliance/mkosi.output/*.raw 2>/dev/null | head -1)
           test -n "$img" || { ls -la tools/appliance/mkosi.output/; exit 1; }
           sz=$(stat -c %s "$img")
           du_mb=$(du -m "$img" | cut -f1)
           echo "appliance image: $img"
-          echo "stat = $sz bytes ($((sz/1048576)) MB virtual — GPT partitions incl. padding)"
+          echo "stat = $sz bytes ($((sz/1048576)) MB virtual = 1M GPT + 512M ESP + 2G root A + 2G padding)"
           echo "du   = ${du_mb} MB (sparse-aware content footprint)"
-          # DoD 1 (≤ 300 MB) measures the actual content footprint: the virtual
-          # .raw size includes partition padding and sparse A/B bands. D95 F7
-          # (v2 A/B spec, lands next session) formalises this as stat-formula
-          # gate + du gate; until then the du bound is the honest DoD metric.
+          # --- diagnostics (non-blocking, #316 round-14): rootfs content
+          # breakdown for size tuning. Dump the root partition out of the
+          # image (sparse dd), walk it read-only with debugfs, du the top
+          # dirs. Never gates; deleted before the job ends.
+          sfdisk -d "$img" 2>/dev/null | \
+            sed -n 's/.*start= *\([0-9]*\), *size= *\([0-9]*\), *type=.*Linux filesystem.*/\1 \2/p' \
+            > /tmp/root-sect.txt || true
+          if [[ -s /tmp/root-sect.txt ]]; then
+            read -r start sect < /tmp/root-sect.txt
+            dd if="$img" of=/tmp/root.img bs=512 skip="$start" count="$sect" \
+              iflag=fullblock status=none
+            debugfs -R "rdump / /tmp/rootfs" /tmp/root.img >/dev/null 2>&1 || true
+            echo "--- rootfs du breakdown (top 15, MB) ---"
+            du -sm /tmp/rootfs/* /tmp/rootfs/usr/* 2>/dev/null | sort -rn | head -15 || true
+            rm -rf /tmp/root.img /tmp/rootfs /tmp/root-sect.txt
+          fi
+          # --- gates (D95 F7): stat bám công thức sparse 1M GPT + 512M ESP +
+          # 2G root A + 2G padding (band ±), du ≤ 300M giữ đúng tinh thần
+          # DoD 1 của manifest §7 GĐ5 (nội dung ảnh nhỏ). Phải đo CẢ hai.
+          test "$sz" -ge $((4*1024*1024*1024 + 384*1024*1024))
+          test "$sz" -le $((4*1024*1024*1024 + 640*1024*1024))
           test "$du_mb" -le 300
       - name: boot appliance (qemu + KVM) and gate on serial health check
         run: |
