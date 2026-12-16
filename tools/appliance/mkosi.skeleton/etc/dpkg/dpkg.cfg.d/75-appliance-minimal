@@ -1,0 +1,18 @@
+# Appliance rootfs minimizer (issue #316 round-14, D95 baseline: v1 image
+# du 1126 MB > 300 MB DoD). mkosi.skeleton/ is copied into the rootfs BEFORE
+# package installation (mkosi v27.1 __init__.py install_skeleton_trees →
+# install_distribution order, verified 2026-12-16), so dpkg applies these
+# path-excludes at unpack time for every package: the ?essential re-install
+# and the user Packages= list. mkosi v27.1 already excludes doc/man/groff/
+# gtk-doc/info itself via DPkg::Options (apt.py, WithDocs=no default); this
+# file covers what it does not: locales, lintian overlays, bug scripts.
+# copyright lines are kept (license compliance).
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/groff/*
+path-exclude=/usr/share/info/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/locale.alias
+path-exclude=/usr/share/lintian/*
+path-exclude=/usr/share/bug/*

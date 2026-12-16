@@ -28,6 +28,7 @@ console:
 # Builder cần Linux userns + bubblewrap + mkosi (cài từ git URL — issue #305) + openssl; máy dev
 # không build được → blocked-on-dev-env, CI job `appliance` chạy thật.
 appliance: build minictd console
+	bash tools/appliance/stage-artifacts.sh
 	bash tools/appliance/validate-conf.sh
 	cd tools/appliance && mkosi build
 

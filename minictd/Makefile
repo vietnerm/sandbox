@@ -19,8 +19,10 @@ all: build c-build vet selftest
 
 build:
 	mkdir -p $(BIN)
-	$(GO) build -o $(BIN)/minictd ./cmd/minictd
-	$(GO) build -o $(BIN)/sandbox ./cmd/sandbox
+	# -s -w strips symbol/debug tables (#316 round-14: image du ≤ 300M DoD;
+	# ~30% smaller, no functional impact, panics keep line numbers via pcs).
+	$(GO) build -ldflags="-s -w" -o $(BIN)/minictd ./cmd/minictd
+	$(GO) build -ldflags="-s -w" -o $(BIN)/sandbox ./cmd/sandbox
 
 c-build:
 	mkdir -p $(BIN)

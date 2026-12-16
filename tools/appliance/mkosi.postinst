@@ -10,16 +10,64 @@
 set -euo pipefail
 
 BR="${BUILDROOT:?mkosi must set BUILDROOT}"
-DIR="$(cd "$(dirname "$0")" && pwd)"     # tools/appliance
+DIR="$(cd "$(dirname "$0")" && pwd)"     # tools/appliance (legacy invocation)
 REPO="$DIR/../.."
+
+# mkosi >= v25 sandbox contract (v27.1 verified, CI rounds 4–5): the script
+# runs as /work/postinst — dirname($0) is NOT the repo — and only the source
+# dir (tools/appliance/) is mounted at $SRCDIR (/work/src). Artifacts are
+# staged into the source dir by stage-artifacts.sh before the build.
+# Legacy mkosi (<= v24) executed the script in place inside the repo tree.
+if [[ -n "${SRCDIR:-}" && -d "$SRCDIR/stage" ]]; then
+    SRC="$SRCDIR"                 # v25+: staged artifacts + health scripts
+    APPLDIR="$SRCDIR"             # dir holding minict-health.sh / appliance-update.sh
+    TPL="$SRC/stage/minictd.service.in"
+elif [[ -d "$REPO/minictd" ]]; then
+    SRC="$REPO"                   # legacy: repo tree reachable from the script
+    APPLDIR="$DIR"
+    TPL="$REPO/minictd/deploy/minictd.service.in"
+else
+    echo "postinst: neither \$SRCDIR/stage nor the repo tree is visible — run bash tools/appliance/stage-artifacts.sh before mkosi build" >&2
+    exit 1
+fi
 
 # ---- 1. user lab (uid 1000, password from env or default `lab`) ----------
 HASH="$(openssl passwd -6 "${MKOSI_APPLIANCE_PASSWD:-lab}")"
-useradd --root "$BR" -m -u 1000 -s /bin/bash -p "$HASH" lab
+# mkosi >= v25 wraps useradd/groupadd with shims that prepend their own
+# "--root /buildroot" (mkosi/__init__.py finalize_host_scripts); inside the
+# sandbox the shim dir is bound at /scripts (mkosi/run.py:727 "--ro-bind
+# scripts /scripts"), on the host it is a /tmp/mkosi-scripts-* tempdir —
+# passing our own --root on top fails with "useradd: multiple --root
+# options" (CI rounds 4 and 6, runs 49698895511 / 49701909941).
+UADD="$(command -v useradd)"
+case "$UADD" in
+    /scripts/*|*/mkosi-scripts/*) useradd -m -u 1000 -s /bin/bash -p "$HASH" lab ;;
+    *)                            useradd --root "$BR" -m -u 1000 -s /bin/bash -p "$HASH" lab ;;
+esac
 # kvm group comes with base-passwd (gid 63 on Debian); add only if present.
+# usermod is NOT wrapped by mkosi — explicit --root stays correct; resolve
+# absolute: /usr/sbin may be missing from PATH inside the sandbox.
 if grep -q '^kvm:' "$BR/etc/group"; then
-    usermod --root "$BR" -aG kvm lab
+    UMOD="$(command -v usermod || true)"
+    "${UMOD:-/usr/sbin/usermod}" --root "$BR" -aG kvm lab
 fi
+# tty group for /dev/console writes (StandardOutput=console on the health
+# unit, r19): /dev/console is root:tty 0620 — lab must be in tty.
+if grep -q '^tty:' "$BR/etc/group"; then
+    UMOD="$(command -v usermod || true)"
+    "${UMOD:-/usr/sbin/usermod}" --root "$BR" -aG tty lab
+fi
+# /dev/console perms: the kernel devtmpfs creates it 0600 root:root; without
+# an explicit udev rule the lab user (tty group) still cannot write it and
+# StandardOutput=console fails silently (r19: serial stayed silent through
+# the whole 300 s gate). Deterministic rule instead of hoping for the distro
+# default; udev applies it on boot and it survives udevd coldplug.
+mkdir -p "$BR/etc/udev/rules.d"
+cat > "$BR/etc/udev/rules.d/70-appliance-console.rules" <<'RULE'
+# appliance: allow the lab user (tty group) to write the boot console —
+# minict-health StandardOutput=console lands on the serial gate (issue #316 r20)
+KERNEL=="console", SUBSYSTEM=="tty", GROUP="tty", MODE="0620"
+RULE
 
 # ---- 2. cgroup v2 delegation (§5 prerequisite; Phiên 56 source) ----------
 mkdir -p "$BR/etc/systemd/system/user@.service.d"
@@ -31,9 +79,35 @@ cat > "$BR/etc/systemd/system/user@.service.d/delegate.conf" <<'DELEG'
 Delegate=cpu cpuset io memory pids
 DELEG
 
-# ---- 3. lingering: user manager (and minictd) starts at boot -------------
+# ---- 3. lingering + user manager start (r20) ------------------------------
+# logind linger would normally start the lab user manager, but Debian ships a
+# drop-in that SKIPS systemd-logind.service without dbus-daemon/dbus-broker
+# (dbus is only a Recommends of systemd; WithRecommends=no keeps it out of
+# the appliance) — r20 marker measured: linger=lab + usermgr=inactive for the
+# whole 300 s gate. Headless appliance fix: start the user manager directly
+# from multi-user.target (no logind needed — user@.service + its
+# user-runtime-dir@ pair are self-sufficient; pam stack comes from
+# libpam-modules, Essential). The linger file stays (harmless, useful if
+# dbus is ever added).
 mkdir -p "$BR/var/lib/systemd/linger"
 touch "$BR/var/lib/systemd/linger/lab"
+mkdir -p "$BR/etc/systemd/system/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/user-runtime-dir@.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/user-runtime-dir@1000.service"
+ln -sf /usr/lib/systemd/system/user@.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/user@1000.service"
+# When PID1 starts user@1000 directly, nothing sets XDG_RUNTIME_DIR — logind
+# only sets it for its own sessions and libpam-systemd (pam_systemd) is not
+# installed (recommends). r22 measured: systemd[314] "Trying to run as user
+# instance, but $XDG_RUNTIME_DIR is not set" → exit 1. Instance drop-in fixes.
+mkdir -p "$BR/etc/systemd/system/user@1000.service.d"
+cat > "$BR/etc/systemd/system/user@1000.service.d/runtime-env.conf" <<'ENV'
+# appliance: /run/user/1000 is created+chowned by user-runtime-dir@1000
+# (multi-user.target.wants, ordered before this unit); XDG_RUNTIME_DIR must
+# be explicit because logind/pam_systemd are not part of this headless image.
+[Service]
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+ENV
 
 # ---- 4. minictd --user unit (render deploy template, D47 pattern) --------
 HOME_DIR="$BR/home/lab"
@@ -43,7 +117,7 @@ mkdir -p "$HOME_DIR/$BINDIR_REL" "$HOME_DIR/.config/systemd/user" \
          "$HOME_DIR/.config/minictd/traefik" "$HOME_DIR/.local/state/minictd" \
          "$HOME_DIR/console"
 sed -e "s|@HOME@|/home/lab|g" -e "s|@BINDIR@|$BINDIR_REL|g" \
-    "$REPO/minictd/deploy/minictd.service.in" \
+    "$TPL" \
     > "$HOME_DIR/.config/systemd/user/minictd.service"
 chmod 600 "$HOME_DIR/.config/systemd/user/minictd.service"
 # user-manager enable = symlink into default.target.wants (systemctl --root
@@ -52,20 +126,20 @@ ln -sf "$HOME_DIR/.config/systemd/user/minictd.service" \
        "$HOME_DIR/.config/systemd/user/default.target.wants/minictd.service"
 
 # ---- 5. control plane binaries + static console --------------------------
-install -m 0755 "$REPO/bin/minict"          "$HOME_DIR/$BINDIR_REL/minict"
-install -m 0755 "$REPO/minictd/bin/minictd" "$HOME_DIR/$BINDIR_REL/minictd"
-if [[ -f "$REPO/minictd/bin/minict-exec" ]]; then
-    install -m 0755 "$REPO/minictd/bin/minict-exec" "$HOME_DIR/$BINDIR_REL/minict-exec"
+install -m 0755 "$SRC/stage/bin/minict"          "$HOME_DIR/$BINDIR_REL/minict"
+install -m 0755 "$SRC/stage/bin/minictd" "$HOME_DIR/$BINDIR_REL/minictd"
+if [[ -f "$SRC/stage/bin/minict-exec" ]]; then
+    install -m 0755 "$SRC/stage/bin/minict-exec" "$HOME_DIR/$BINDIR_REL/minict-exec"
 fi
-cp -r "$REPO/console/out/." "$HOME_DIR/console/"
+cp -r "$SRC/stage/console/." "$HOME_DIR/console/"
 
 # ---- 6. API token (0600) — console asks the operator to paste it ---------
 umask 077
 head -c 32 /dev/urandom | base64 | tr -d '\n=' > "$HOME_DIR/.config/minictd/token"
 
 # ---- 7. health + update tooling on PATH + boot health oneshot/timer ------
-install -m 0755 "$DIR/minict-health.sh"    "$HOME_DIR/$BINDIR_REL/minict-health"
-install -m 0755 "$DIR/appliance-update.sh" "$HOME_DIR/$BINDIR_REL/appliance-update"
+install -m 0755 "$APPLDIR/minict-health.sh"    "$HOME_DIR/$BINDIR_REL/minict-health"
+install -m 0755 "$APPLDIR/appliance-update.sh" "$HOME_DIR/$BINDIR_REL/appliance-update"
 
 cat > "$HOME_DIR/.config/systemd/user/minict-health.service" <<'SVC'
 [Unit]
@@ -76,6 +150,10 @@ After=minictd.service
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/minict-health
+# NOTE: StandardOutput=console is NOT supported by systemd 252 (r23 warning:
+# "Failed to parse output specifier") — the health output reaches the serial
+# through the system journald (forward_to_console=1 on the kernel cmdline,
+# verified r23: minict-health[339] lines landed on hvc0).
 SVC
 cat > "$HOME_DIR/.config/systemd/user/minict-health.timer" <<'TMR'
 [Unit]
@@ -91,8 +169,173 @@ TMR
 ln -sf "$HOME_DIR/.config/systemd/user/minict-health.timer" \
        "$HOME_DIR/.config/systemd/user/default.target.wants/minict-health.timer"
 
-# ---- 8. ownership + state-dir permissions (D47/S4 pattern) ---------------
-chown -R 1000:1000 "$HOME_DIR"
+# ---- 8. first-boot A/B clone + rootfs trim (DoD 1) ------------------------
+# A/B clone: Debian bookworm ships systemd-repart.service (WantedBy=
+# sysinit.target, ConditionPathExists=/usr/lib/repart.d — 252.39 verified
+# p68) which runs `systemd-repart --dry-run=no` against our payload
+# (60-root-a placeholder + 70-root-b CopyBlocks=auto). CI r18 (run
+# 49866861372) measured the built-in unit cloning A→B correctly (A 1G +
+# B 1G + ESP, Σ padding 0). Do NOT add a second unit: r18 had BOTH the
+# built-in unit and a custom repart-slot-b.service cloning concurrently →
+# partition-table reread race → silent system freeze after the login
+# prompt. The custom unit is gone; the built-in one is the single owner.
+# (Rootfs trim moved to the D95 F6 deviation record — journal 2026-12-16.)
+
+# Rootfs trim for DoD 1 (issue #316 round-14/15; v1 baseline du 1126 MB,
+# round-14 measured du 732 MB with docs/locale/apt-state already handled).
+#
+# (a) Kernel module whitelist — the bookworm linux-image ships ~270 MB of
+# modules; round-15 drop-list kept 135 MB, round-16 flips to an explicit
+# whitelist copy (measured 30 MB): virtio (disk/net/ring + failover), 8250
+# serial (console), virtio_console (drivers/char, hvc0 console — r17),
+# veth/tun/tap (minict/pasta), netfilter stack (pasta NAT via nftables),
+# ext4 stack, overlayfs (minict sandbox rootfs), efivarfs/pstore, crypto,
+# ipv4/ipv6/sched. mkosi's own run_depmod ran BEFORE this script →
+# regenerate the depmap afterwards. Boot path unaffected: the initrd is
+# built by mkosi-initrd with its own module set (#316 round-16).
+KVER="$(ls "$BR/usr/lib/modules" 2>/dev/null | head -1 || true)"
+if [[ -n "$KVER" && -d "$BR/usr/lib/modules/$KVER/kernel" ]]; then
+    KD="$BR/usr/lib/modules/$KVER/kernel"
+    KNEW="$(mktemp -d)"
+    PATS=(
+        arch/x86 crypto drivers/base drivers/block drivers/clocksource
+        drivers/char drivers/firmware drivers/idle drivers/pci drivers/ptp
+        drivers/rtc drivers/tty drivers/virtio
+        drivers/net/veth.ko* drivers/net/tun.ko* drivers/net/tap.ko*
+        drivers/net/failover.ko* drivers/net/net_failover.ko*
+        fs/ext4 fs/jbd2 fs/mbcache.ko* fs/overlayfs fs/fuse fs/efivarfs
+        fs/pstore fs/binfmt_misc.ko* fs/nls
+        kernel lib mm net/ipv4 net/ipv6 net/netfilter net/sched
+        security/keys
+    )
+    for p in "${PATS[@]}"; do
+        for src in "$KD"/$p; do
+            [[ -e "$src" ]] || continue
+            rel="${src#"$KD"/}"
+            mkdir -p "$KNEW/$(dirname "$rel")"
+            cp -a "$src" "$KNEW/$rel"
+        done
+    done
+    # guest-side KVM host modules and ftrace are not needed in the appliance
+    rm -rf "$KNEW/arch/x86/kvm" "$KNEW/kernel/trace" 2>/dev/null || true
+    rm -rf "$KD"
+    mv "$KNEW" "$KD"
+    DEPMOD="$(command -v depmod || echo /usr/sbin/depmod)"
+    "$DEPMOD" -b "$BR" "$KVER" 2>/dev/null || \
+        echo "postinst: depmod unavailable — modules.dep left stale (kept modules still load)" >&2
+    echo "postinst: module whitelist done ($(du -sm "$KD" | cut -f1) MB kept)"
+fi
+
+# (b) initramfs-tools trees — mkosi builds its own initrd (mkosi-initrd); the
+# distro package's generators and caches are dead weight in the appliance
+# (round-15). No distro initrd exists in /boot: dpkg ran with --no-triggers,
+# so update-initramfs never fired (verified in round-14 job log). klibc/cpio
+# were pulled in only by initramfs-tools — dead too (round-16).
+rm -rf "$BR/usr/share/initramfs-tools" "$BR/var/lib/initramfs-tools" \
+       "$BR/etc/initramfs-tools" "$BR/usr/lib/klibc" \
+       "$BR"/usr/bin/*klibc* 2>/dev/null || true
+
+# (c) /boot metadata files — config-*/System.map-* are debugging aids; they
+# would otherwise be copied to the ESP by CopyFiles=/boot:/ and stay in the
+# rootfs (round-16: −24 MB total). vmlinuz-*/initrd.img-* stay (ESP needs
+# them; loader entries reference /boot paths).
+rm -f "$BR"/boot/config-* "$BR"/boot/System.map-* 2>/dev/null || true
+
+# (d) udev hwdb + systemd catalog — headless appliance has no input devices
+# to match; mkosi strips the same trees from its initrd (round-15).
+rm -rf "$BR/usr/lib/udev/hwdb.d" "$BR/usr/lib/udev/hwdb.bin" \
+       "$BR/usr/lib/systemd/catalog" 2>/dev/null || true
+
+# (e) mutable install state + doc-tree belt (round-14). Unpack-time excludes
+# (WithDocs=no → mkosi DPkg::Options) keep doc/man out of packages; the
+# skeleton dpkg.cfg.d is informative for any in-image dpkg runs. This drops
+# the mutable state that still lands in the buildroot during install: apt
+# index lists, apt cache, logs. journald is volatile (below /run).
+rm -rf "$BR/var/lib/apt" "$BR/var/cache/apt" 2>/dev/null || true
+rm -rf "$BR"/var/log/* 2>/dev/null || true
+rm -rf "$BR/usr/share/man" "$BR/usr/share/groff" "$BR/usr/share/info" \
+       "$BR/usr/share/gtk-doc" 2>/dev/null || true
+if [[ -d "$BR/usr/share/locale" ]]; then
+    find "$BR/usr/share/locale" -mindepth 1 -maxdepth 1 ! -name locale.alias \
+        -exec rm -rf {} + 2>/dev/null || true
+fi
+rm -rf "$BR/usr/share/lintian" "$BR/usr/share/bug" 2>/dev/null || true
+
+# ---- 9. ownership + state-dir permissions (D47/S4 pattern) ---------------
+# Unprivileged mkosi build (CI): single-uid userns — chown() to unmapped
+# uid 1000 fails EINVAL (CI round 7, run 49703206208). Best-effort chown
+# for privileged builds; unprivileged builds fix ownership at FIRST BOOT
+# via lab-home-own.service (real root has the full uid map; idempotent).
+if ! chown -R 1000:1000 "$HOME_DIR" 2>/dev/null; then
+    echo "postinst: chown skipped in sandbox (unmapped uid) — lab-home-own.service fixes at first boot"
+fi
 chmod 700 "$HOME_DIR/.local/state/minictd" 2>/dev/null || true
+
+# first-boot ownership fixup — must finish before the lab user manager (and
+# minictd under it) starts reading the token / writing state.
+cat > "$BR/usr/lib/systemd/system/lab-home-own.service" <<'OWN'
+[Unit]
+Description=Fix /home/lab ownership (build sandbox cannot chown unmapped uids)
+After=local-fs.target
+Before=user@1000.service
+ConditionPathIsDirectory=/home/lab
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chown -R 1000:1000 /home/lab
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+OWN
+mkdir -p "$BR/etc/systemd/system/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/lab-home-own.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/lab-home-own.service"
+
+# ---- 9b. boot-state marker (system, root) — r20 diagnostics ---------------
+# One deterministic line on /dev/console right after multi-user: linger dir,
+# user manager status, health timer status, console device perms. Root can
+# always write the console; this separates "system reached multi-user" from
+# "user manager ran" when the serial goes quiet (r18/r19 silence).
+cat > "$BR/usr/lib/systemd/system/minict-boot-marker.service" <<'MRK'
+[Unit]
+Description=minict appliance boot-state marker (serial diagnostics)
+After=multi-user.target
+ConditionPathExists=/dev/console
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo "MINICT-BOOT: linger=$$(ls /var/lib/systemd/linger 2>/dev/null | tr "\n" ",") usermgr=$$(systemctl is-active user@1000.service 2>&1) rundir=$$(ls -ld /run/user/1000 2>&1 | awk "{print \$$1}") timer=$$(runuser -u lab -- env XDG_RUNTIME_DIR=/run/user/1000 systemctl --user is-active minict-health.timer 2>&1) console=$$(ls -l /dev/console | awk "{print \$$1,\$$3}")"'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+MRK
+ln -sf /usr/lib/systemd/system/minict-boot-marker.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/minict-boot-marker.service"
+
+# ---- 9c. cgroup v2 delegation for the user slice (no logind) --------------
+# logind normally chowns user.slice/user-<uid>.slice to the user and enables
+# the delegated controllers; r23 measured FAIL cgroup v2 delegation (slice
+# dir not writable by lab) because this headless image starts user@1000 via
+# PID1 symlink, not logind. One root oneshot does logind's delegation duty:
+# chown the slice, enable the §5 controllers in subtree_control.
+cat > "$BR/usr/lib/systemd/system/minict-cg-delegate.service" <<'CGD'
+[Unit]
+Description=minict appliance cgroup v2 delegation (headless, no logind)
+After=user@1000.service
+Requires=user@1000.service
+ConditionPathExists=/sys/fs/cgroup/cgroup.controllers
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'CG=/sys/fs/cgroup/user.slice/user-1000.slice; chown -R lab:lab "$$CG" 2>/dev/null || true; printf "+cpu +cpuset +io +memory +pids" > "$$CG/cgroup.subtree_control" 2>/dev/null || true; echo "MINICT-BOOT: cg-delegate owner=$$(stat -c %U:%G "$$CG" 2>/dev/null) ctrl=$$(cat "$$CG/cgroup.subtree_control" 2>/dev/null | tr " " ",")"'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+CGD
+ln -sf /usr/lib/systemd/system/minict-cg-delegate.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/minict-cg-delegate.service"
 
 echo "appliance postinst: lab user + delegation + lingering + minictd unit + console OK"

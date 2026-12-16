@@ -120,3 +120,135 @@ jobs:
           PY
       - name: firecracker package tests with KVM present
         run: cd minictd && go test -count=1 -v ./internal/firecracker/...
+
+  # GĐ5 Appliance OS (owner mở 2026-12-11, #294 hướng A): the appliance image
+  # (mkosi, tools/appliance/) must BUILD rootless, BOOT under KVM, and PASS
+  # the boot-time health check (journal forwarded to serial console).
+  # NOTE (G7): this job touches .github/workflows/** — the PR merges only
+  # with a human review approval. Dev box cannot build mkosi (no bwrap/KVM)
+  # → blocked-on-dev-env, verified here only (precedent GĐ4, #191).
+  appliance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: enable /dev/kvm for the runner user (manifest §5 prerequisite)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: install mkosi + qemu (appliance build deps)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap qemu-system-x86 debian-archive-keyring python3-pefile systemd-boot mtools dosfstools >/dev/null
+          # r12 run 49711353339: "Could not find mcopy binary" — systemd-repart
+          # populates the vfat ESP via mtools (mcopy); dosfstools for mkfs.vfat.
+          # r10 run 49707362756: "bootctl was not found" — on noble, /usr/bin/bootctl
+          # ships in the `systemd-boot` package (universe), NOT `systemd`
+          # (verified against the noble Contents-amd64 index).
+          # r2 log (run 49696734114): mkosi validates deb.debian.org against the
+          # HOST keyring dir — ubuntu runner only ships ubuntu-keyring ->
+          # "Keyring for repo http://deb.debian.org/debian not found". Install
+          # the Debian keyring on the runner.
+          # Ubuntu 24.04 runner keeps kernel.apparmor_restrict_unprivileged_userns=1:
+          # unshare(CLONE_NEWUSER) succeeds but the uid_map write / capability
+          # setup inside the namespace is denied -> mkosi's rootless fallback
+          # dies at prctl(PR_CAPBSET_DROP) EPERM (mkosi#3265, GH community
+          # discussion 213269). Disposable runner VM -> allow userns; the build
+          # itself stays rootless (runner user + unprivileged userns).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # mkosi is NOT on PyPI ("versions: none", issue #305) — install from
+          # the git URL as tools/appliance/README.md prescribes, pinned to the
+          # latest stable tag (>= v25 schema of mkosi.conf; verified v28~devel).
+          python3 -m pip install --user --break-system-packages "mkosi[bootable] @ git+https://github.com/systemd/mkosi.git@v27.1"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          mkosi --version
+      - name: build control-plane artifacts (bin/minict + minictd + console)
+        run: make build && make -C minictd && make console
+      - name: stage artifacts into source dir (mkosi v25+ sandbox mounts only the source dir)
+        run: bash tools/appliance/stage-artifacts.sh
+      - name: validate mkosi.conf guard (issue #305, fail-fast before build)
+        run: bash tools/appliance/validate-conf.sh
+      - name: mkosi build (appliance image, rootless via userns)
+        run: cd tools/appliance && mkosi build
+      - name: image size diagnostics + gates (GĐ5 DoD 1 — D95 F7, #316 round-15)
+        run: |
+          img=$(ls tools/appliance/mkosi.output/*.raw 2>/dev/null | head -1)
+          test -n "$img" || { ls -la tools/appliance/mkosi.output/; exit 1; }
+          sz=$(stat -c %s "$img")
+          du_mb=$(du -m "$img" | cut -f1)
+          echo "appliance image: $img"
+          echo "stat = $sz bytes ($((sz/1048576)) MB virtual = 1M GPT + 512M ESP + 1G root A + 1G padding)"
+          echo "du   = ${du_mb} MB (sparse-aware content footprint)"
+          # --- diagnostics (non-blocking, #316): rootfs content breakdown for
+          # size tuning. Root = the LAST partition line of sfdisk -d (ESP is
+          # first; no type-string dependence — round-14/15 regexes missed the
+          # runner format). Every step here is best-effort (|| true).
+          sfdisk -d "$img" > /tmp/sfdisk-dump.txt 2>&1 || true
+          echo "--- sfdisk -d ---"
+          cat /tmp/sfdisk-dump.txt || true
+          sed -n 's/.*start= *\([0-9]*\), *size= *\([0-9]*\), *type=.*/\1 \2/p' \
+            /tmp/sfdisk-dump.txt | tail -1 > /tmp/root-sect.txt || true
+          if [[ -s /tmp/root-sect.txt ]]; then
+            read -r start sect < /tmp/root-sect.txt || true
+            if [[ -n "${start:-}" && -n "${sect:-}" ]]; then
+              dd if="$img" of=/tmp/root.img bs=512 skip="$start" count="$sect" \
+                iflag=fullblock status=none || true
+              debugfs -R "rdump / /tmp/rootfs" /tmp/root.img >/dev/null 2>&1 || true
+              echo "--- rootfs du breakdown (top 20, MB) ---"
+              du -sm /tmp/rootfs/* /tmp/rootfs/usr/* 2>/dev/null | sort -rn | head -20 || true
+              echo "--- kernel + boot + ESP sizes ---"
+              du -sm /tmp/rootfs/usr/lib/modules/* /tmp/rootfs/boot /tmp/rootfs/usr/lib/firmware 2>/dev/null || true
+            fi
+          fi
+          rm -rf /tmp/root.img /tmp/rootfs /tmp/root-sect.txt /tmp/sfdisk-dump.txt || true
+          # --- gates (D95 F7, round-15 geometry): stat bám công thức sparse
+          # 1M GPT + 512M ESP + 1G root A + 1G padding (band ±), du ≤ 300M
+          # giữ đúng tinh thần DoD 1 của manifest §7 GĐ5 (manifest §1:
+          # "Kích thước appliance image ≤ 300 MB"). Phải đo CẢ hai.
+          test "$sz" -ge $((2*1024*1024*1024 + 384*1024*1024))
+          test "$sz" -le $((2*1024*1024*1024 + 640*1024*1024))
+          test "$du_mb" -le 300
+      - name: boot appliance (qemu + KVM) and gate on serial health check
+        run: |
+          cd tools/appliance
+          # health runs at boot (user timer OnBootSec=1min) and logs to the
+          # serial console via systemd.journald.forward_to_console=1 and the
+          # health unit's StandardOutput=console
+          timeout 300 mkosi qemu > boot-serial.log 2>&1 || true
+          wc -l boot-serial.log || true
+          grep -q "MINICT-HEALTH: PASS all 5 checks" boot-serial.log || {
+            echo "--- boot serial tail (last 120 lines) ---"
+            tail -120 boot-serial.log; exit 1; }
+          tail -5 boot-serial.log
+
+      - name: second boot (A/B idempotence — repart no-op + health again)
+        run: |
+          cd tools/appliance
+          # D95 acceptance for DoD (g): boot AGAIN on the image where slot B
+          # was already cloned — the built-in systemd-repart.service must
+          # no-op (A/B definitions matched, nothing to do) and health must
+          # pass a second time (issue #316 r25, SIA medium item).
+          timeout 180 mkosi qemu > boot2-serial.log 2>&1 || true
+          wc -l boot2-serial.log || true
+          grep -q "MINICT-HEALTH: PASS all 5 checks" boot2-serial.log || {
+            echo "--- boot2 serial tail (last 80 lines) ---"
+            tail -80 boot2-serial.log; exit 1; }
+          tail -3 boot2-serial.log
+
+      - name: upload boot serial logs (diagnostics)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-serial-${{ github.run_id }}
+          path: |
+            tools/appliance/boot-serial.log
+            tools/appliance/boot2-serial.log
+          if-no-files-found: ignore
