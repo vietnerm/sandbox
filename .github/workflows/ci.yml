@@ -148,6 +148,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap qemu-system-x86 >/dev/null
+          # Ubuntu 24.04 runner keeps kernel.apparmor_restrict_unprivileged_userns=1:
+          # unshare(CLONE_NEWUSER) succeeds but the uid_map write / capability
+          # setup inside the namespace is denied -> mkosi's rootless fallback
+          # dies at prctl(PR_CAPBSET_DROP) EPERM (mkosi#3265, GH community
+          # discussion 213269). Disposable runner VM -> allow userns; the build
+          # itself stays rootless (runner user + unprivileged userns).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # mkosi is NOT on PyPI ("versions: none", issue #305) — install from
           # the git URL as tools/appliance/README.md prescribes, pinned to the
           # latest stable tag (>= v25 schema of mkosi.conf; verified v28~devel).
