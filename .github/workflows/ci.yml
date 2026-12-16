@@ -167,6 +167,8 @@ jobs:
           mkosi --version
       - name: build control-plane artifacts (bin/minict + minictd + console)
         run: make build && make -C minictd && make console
+      - name: stage artifacts into source dir (mkosi v25+ sandbox mounts only the source dir)
+        run: bash tools/appliance/stage-artifacts.sh
       - name: validate mkosi.conf guard (issue #305, fail-fast before build)
         run: bash tools/appliance/validate-conf.sh
       - name: mkosi build (appliance image, rootless via userns)

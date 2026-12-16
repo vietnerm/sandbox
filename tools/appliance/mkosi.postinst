@@ -10,15 +10,44 @@
 set -euo pipefail
 
 BR="${BUILDROOT:?mkosi must set BUILDROOT}"
-DIR="$(cd "$(dirname "$0")" && pwd)"     # tools/appliance
+DIR="$(cd "$(dirname "$0")" && pwd)"     # tools/appliance (legacy invocation)
 REPO="$DIR/../.."
+
+# mkosi >= v25 sandbox contract (v27.1 verified, CI rounds 4–5): the script
+# runs as /work/postinst — dirname($0) is NOT the repo — and only the source
+# dir (tools/appliance/) is mounted at $SRCDIR (/work/src). Artifacts are
+# staged into the source dir by stage-artifacts.sh before the build.
+# Legacy mkosi (<= v24) executed the script in place inside the repo tree.
+if [[ -n "${SRCDIR:-}" && -d "$SRCDIR/stage" ]]; then
+    SRC="$SRCDIR"                 # v25+: staged artifacts + health scripts
+    APPLDIR="$SRCDIR"             # dir holding minict-health.sh / appliance-update.sh
+    TPL="$SRC/stage/minictd.service.in"
+elif [[ -d "$REPO/minictd" ]]; then
+    SRC="$REPO"                   # legacy: repo tree reachable from the script
+    APPLDIR="$DIR"
+    TPL="$REPO/minictd/deploy/minictd.service.in"
+else
+    echo "postinst: neither \$SRCDIR/stage nor the repo tree is visible — run bash tools/appliance/stage-artifacts.sh before mkosi build" >&2
+    exit 1
+fi
 
 # ---- 1. user lab (uid 1000, password from env or default `lab`) ----------
 HASH="$(openssl passwd -6 "${MKOSI_APPLIANCE_PASSWD:-lab}")"
-useradd --root "$BR" -m -u 1000 -s /bin/bash -p "$HASH" lab
+# mkosi >= v25 wraps useradd/groupadd with shims that prepend their own
+# "--root /buildroot" (mkosi/__init__.py finalize_host_scripts, shim dir
+# /tmp/mkosi-scripts-*) — passing our own --root on top fails with
+# "useradd: multiple --root options" (CI round 4, run 49698895511).
+UADD="$(command -v useradd)"
+case "$UADD" in
+    */mkosi-scripts/*) useradd -m -u 1000 -s /bin/bash -p "$HASH" lab ;;
+    *)                 useradd --root "$BR" -m -u 1000 -s /bin/bash -p "$HASH" lab ;;
+esac
 # kvm group comes with base-passwd (gid 63 on Debian); add only if present.
+# usermod is NOT wrapped by mkosi — explicit --root stays correct; resolve
+# absolute: /usr/sbin may be missing from PATH inside the sandbox.
 if grep -q '^kvm:' "$BR/etc/group"; then
-    usermod --root "$BR" -aG kvm lab
+    UMOD="$(command -v usermod || true)"
+    "${UMOD:-/usr/sbin/usermod}" --root "$BR" -aG kvm lab
 fi
 
 # ---- 2. cgroup v2 delegation (§5 prerequisite; Phiên 56 source) ----------
@@ -43,7 +72,7 @@ mkdir -p "$HOME_DIR/$BINDIR_REL" "$HOME_DIR/.config/systemd/user" \
          "$HOME_DIR/.config/minictd/traefik" "$HOME_DIR/.local/state/minictd" \
          "$HOME_DIR/console"
 sed -e "s|@HOME@|/home/lab|g" -e "s|@BINDIR@|$BINDIR_REL|g" \
-    "$REPO/minictd/deploy/minictd.service.in" \
+    "$TPL" \
     > "$HOME_DIR/.config/systemd/user/minictd.service"
 chmod 600 "$HOME_DIR/.config/systemd/user/minictd.service"
 # user-manager enable = symlink into default.target.wants (systemctl --root
@@ -52,20 +81,20 @@ ln -sf "$HOME_DIR/.config/systemd/user/minictd.service" \
        "$HOME_DIR/.config/systemd/user/default.target.wants/minictd.service"
 
 # ---- 5. control plane binaries + static console --------------------------
-install -m 0755 "$REPO/bin/minict"          "$HOME_DIR/$BINDIR_REL/minict"
-install -m 0755 "$REPO/minictd/bin/minictd" "$HOME_DIR/$BINDIR_REL/minictd"
-if [[ -f "$REPO/minictd/bin/minict-exec" ]]; then
-    install -m 0755 "$REPO/minictd/bin/minict-exec" "$HOME_DIR/$BINDIR_REL/minict-exec"
+install -m 0755 "$SRC/stage/bin/minict"          "$HOME_DIR/$BINDIR_REL/minict"
+install -m 0755 "$SRC/stage/bin/minictd" "$HOME_DIR/$BINDIR_REL/minictd"
+if [[ -f "$SRC/stage/bin/minict-exec" ]]; then
+    install -m 0755 "$SRC/stage/bin/minict-exec" "$HOME_DIR/$BINDIR_REL/minict-exec"
 fi
-cp -r "$REPO/console/out/." "$HOME_DIR/console/"
+cp -r "$SRC/stage/console/." "$HOME_DIR/console/"
 
 # ---- 6. API token (0600) — console asks the operator to paste it ---------
 umask 077
 head -c 32 /dev/urandom | base64 | tr -d '\n=' > "$HOME_DIR/.config/minictd/token"
 
 # ---- 7. health + update tooling on PATH + boot health oneshot/timer ------
-install -m 0755 "$DIR/minict-health.sh"    "$HOME_DIR/$BINDIR_REL/minict-health"
-install -m 0755 "$DIR/appliance-update.sh" "$HOME_DIR/$BINDIR_REL/appliance-update"
+install -m 0755 "$APPLDIR/minict-health.sh"    "$HOME_DIR/$BINDIR_REL/minict-health"
+install -m 0755 "$APPLDIR/appliance-update.sh" "$HOME_DIR/$BINDIR_REL/appliance-update"
 
 cat > "$HOME_DIR/.config/systemd/user/minict-health.service" <<'SVC'
 [Unit]
