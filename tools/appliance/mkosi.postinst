@@ -123,7 +123,34 @@ ln -sf "$HOME_DIR/.config/systemd/user/minict-health.timer" \
        "$HOME_DIR/.config/systemd/user/default.target.wants/minict-health.timer"
 
 # ---- 8. ownership + state-dir permissions (D47/S4 pattern) ---------------
-chown -R 1000:1000 "$HOME_DIR"
+# Unprivileged mkosi build (CI): single-uid userns — chown() to unmapped
+# uid 1000 fails EINVAL (CI round 7, run 49703206208). Best-effort chown
+# for privileged builds; unprivileged builds fix ownership at FIRST BOOT
+# via lab-home-own.service (real root has the full uid map; idempotent).
+if ! chown -R 1000:1000 "$HOME_DIR" 2>/dev/null; then
+    echo "postinst: chown skipped in sandbox (unmapped uid) — lab-home-own.service fixes at first boot"
+fi
 chmod 700 "$HOME_DIR/.local/state/minictd" 2>/dev/null || true
+
+# first-boot ownership fixup — must finish before the lab user manager (and
+# minictd under it) starts reading the token / writing state.
+cat > "$BR/usr/lib/systemd/system/lab-home-own.service" <<'OWN'
+[Unit]
+Description=Fix /home/lab ownership (build sandbox cannot chown unmapped uids)
+After=local-fs.target
+Before=user@1000.service
+ConditionPathIsDirectory=/home/lab
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chown -R 1000:1000 /home/lab
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+OWN
+mkdir -p "$BR/etc/systemd/system/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/lab-home-own.service \
+       "$BR/etc/systemd/system/multi-user.target.wants/lab-home-own.service"
 
 echo "appliance postinst: lab user + delegation + lingering + minictd unit + console OK"
