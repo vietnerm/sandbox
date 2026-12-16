@@ -1,0 +1,32 @@
+=== host baseline — Phiên 73 @ 2026-12-16T01:41:49Z ===
+repo: vietnerm/sandbox main 20b18fd (#303 merge)
+
+--- uname ---
+Linux c-6b21e8e9-1463cd94-9efbb68486bc 5.10.134-013.15.kangaroo.al8.x86_64 #1 SMP Thu Jul 30 12:54:59 UTC 2026 x86_64 GNU/Linux
+
+--- container boot time ---
+         system boot  Dec 16 01:27
+ 01:41:49 up 14 min,  0 users,  load average: 0.03, 0.03, 0.00
+
+--- sha256 pins (passwd/bash/sudo + shadow DENIED expected) ---
+21d5de2dc39f2ceb19e33f8cc124b311b57a48aea6d7703a9a98b93079d412bd  /etc/passwd
+223fe8564b60636bc738b6178d3ba9a50ef7d791266b0efae6363bb716e4c47f  /bin/bash
+50d54256a2a8b26e93c3ffaca0599a74ac04679e3d78637e8ac8c6f885f2fe3b  /usr/bin/sudo
+sha256sum: /etc/shadow: Permission denied
+
+--- mtimes (pipeline pins mtime per build; in-session edits would bump these) ---
+/etc/passwd 2026-12-04 04:45:21.000000000 +0000
+/bin/bash 2026-03-08 15:21:53.000000000 +0000
+/usr/bin/sudo 2026-09-29 14:02:29.000000000 +0000
+/etc/os-release 2026-03-02 21:50:00.000000000 +0000
+
+--- listeners (ss -tlnp) ---
+LISTEN 0      2048       127.0.0.1:12600      0.0.0.0:*          
+LISTEN 0      128        127.0.0.1:19001      0.0.0.0:*          
+LISTEN 0      511        127.0.0.1:12700      0.0.0.0:*          
+LISTEN 0      1024         0.0.0.0:19005      0.0.0.0:*          
+LISTEN 0      128          0.0.0.0:19006      0.0.0.0:*          
+LISTEN 0      4096               *:81               *:*          
+
+--- process count ---
+14
